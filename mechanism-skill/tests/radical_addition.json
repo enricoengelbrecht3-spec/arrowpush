@@ -1,0 +1,19 @@
+{
+  "title": "Addition of a bromine atom to ethene",
+  "steps": [
+    {
+      "label": "Radical addition",
+      "type": "forward",
+      "reactants": [
+        "[Br:1]",
+        "[CH2:2]=[CH2:3]"
+      ],
+      "arrows": [
+        {"from": {"radical": 1}, "to": {"new_bond": [1, 2]}, "electrons": 1},
+        {"from": {"bond": [2, 3]}, "to": {"new_bond": [1, 2]}, "electrons": 1},
+        {"from": {"bond": [2, 3]}, "to": {"atom": 3}, "electrons": 1}
+      ],
+      "products": ["[Br:1][CH2:2][CH2:3]"]
+    }
+  ]
+}

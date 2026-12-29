@@ -1,0 +1,59 @@
+"""Check and draw reaction mechanisms.
+
+python mechanism.py check  in.json
+python mechanism.py render in.json -o out.svg
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+try:
+    import rdkit  # noqa: F401
+except ImportError:
+    sys.exit("RDKit is missing. Install it with: python -m pip install rdkit")
+
+from model import FormatError, load
+from validate import validate
+
+
+def check(path):
+    """Load and validate; print the report. Returns the mechanism or None."""
+    try:
+        mechanism = load(path)
+    except FormatError as exc:
+        errors, warnings, mechanism = exc.errors, [], None
+    else:
+        report = validate(mechanism)
+        errors, warnings = report.errors, report.warnings
+    for text in errors:
+        print(f"ERROR    {text}", file=sys.stderr)
+    for text in warnings:
+        print(f"WARNING  {text}", file=sys.stderr)
+    if errors:
+        print(f"\nFAILED: {len(errors)} error(s), {len(warnings)} warning(s)", file=sys.stderr)
+        return None
+    return mechanism
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Check and draw reaction mechanisms.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    sub = commands.add_parser("check", help="validate a mechanism file")
+    sub.add_argument("input")
+    args = parser.parse_args(argv)
+
+    mechanism = check(args.input)
+    if mechanism is None:
+        return 1
+    if args.command == "check":
+        print(f"OK: {len(mechanism.steps)} step(s), electron bookkeeping is consistent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

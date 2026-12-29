@@ -1,0 +1,53 @@
+{
+  "title": "Aldol addition of acetaldehyde",
+  "steps": [
+    {
+      "label": "Enolate formation",
+      "type": "equilibrium",
+      "reactants": [
+        "[OH-:1]",
+        "[H:2][CH2:3][CH:4]=[O:5]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 1}, "to": {"new_bond": [1, 2]}},
+        {"from": {"bond": [2, 3]}, "to": {"bond": [3, 4]}},
+        {"from": {"bond": [4, 5]}, "to": {"atom": 5}}
+      ],
+      "products": [
+        "[OH:1][H:2]",
+        "[CH2:3]=[CH:4][O-:5]"
+      ],
+      "conditions": {"above": "NaOH", "below": "H2O"}
+    },
+    {
+      "label": "Attack on the carbonyl group",
+      "type": "equilibrium",
+      "reactants": [
+        "[O-:5][CH:4]=[CH2:3]",
+        "[CH3:6][CH:7]=[O:8]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 5}, "to": {"bond": [4, 5]}},
+        {"from": {"bond": [3, 4]}, "to": {"new_bond": [3, 7]}},
+        {"from": {"bond": [7, 8]}, "to": {"atom": 8}}
+      ],
+      "products": ["[O:5]=[CH:4][CH2:3][CH:7]([CH3:6])[O-:8]"]
+    },
+    {
+      "label": "Protonation",
+      "type": "equilibrium",
+      "reactants": [
+        "[O:5]=[CH:4][CH2:3][CH:7]([CH3:6])[O-:8]",
+        "[H:2][OH:1]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 8}, "to": {"new_bond": [8, 2]}},
+        {"from": {"bond": [1, 2]}, "to": {"atom": 1}}
+      ],
+      "products": [
+        "[O:5]=[CH:4][CH2:3][CH:7]([CH3:6])[O:8][H:2]",
+        "[OH-:1]"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "title": "Fischer esterification of acetic acid with methanol",
+  "steps": [
+    {
+      "label": "Protonation of the carbonyl group",
+      "type": "equilibrium",
+      "reactants": [
+        "[CH3:1][C:2](=[O:3])[OH:4]",
+        "[H:5][OH2+:6]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 3}, "to": {"new_bond": [3, 5]}},
+        {"from": {"bond": [5, 6]}, "to": {"atom": 6}}
+      ],
+      "products": [
+        "[CH3:1][C:2](=[O+:3][H:5])[OH:4]",
+        "[OH2:6]"
+      ],
+      "conditions": {"above": "H2SO4 (cat.)"}
+    },
+    {
+      "label": "Attack of methanol",
+      "type": "equilibrium",
+      "reactants": [
+        "[CH3:7][OH:8]",
+        "[CH3:1][C:2](=[OH+:3])[OH:4]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 8}, "to": {"new_bond": [8, 2]}},
+        {"from": {"bond": [2, 3]}, "to": {"atom": 3}}
+      ],
+      "products": ["[CH3:1][C:2]([OH:3])([OH:4])[OH+:8][CH3:7]"]
+    },
+    {
+      "label": "Deprotonation",
+      "type": "equilibrium",
+      "reactants": [
+        "[CH3:1][C:2]([OH:3])([OH:4])[O+:8]([H:9])[CH3:7]",
+        "[OH2:6]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 6}, "to": {"new_bond": [6, 9]}},
+        {"from": {"bond": [8, 9]}, "to": {"atom": 8}}
+      ],
+      "products": [
+        "[CH3:1][C:2]([OH:3])([OH:4])[O:8][CH3:7]",
+        "[H:9][OH2+:6]"
+      ]
+    },
+    {
+      "label": "Protonation of a hydroxyl group",
+      "type": "equilibrium",
+      "reactants": [
+        "[CH3:1][C:2]([OH:3])([OH:4])[O:8][CH3:7]",
+        "[H:9][OH2+:6]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 4}, "to": {"new_bond": [4, 9]}},
+        {"from": {"bond": [6, 9]}, "to": {"atom": 6}}
+      ],
+      "products": [
+        "[CH3:1][C:2]([OH:3])([OH+:4][H:9])[O:8][CH3:7]",
+        "[OH2:6]"
+      ]
+    },
+    {
+      "label": "Loss of water",
+      "type": "equilibrium",
+      "reactants": ["[CH3:1][C:2]([OH:3])([OH2+:4])[O:8][CH3:7]"],
+      "arrows": [
+        {"from": {"lone_pair": 3}, "to": {"bond": [2, 3]}},
+        {"from": {"bond": [2, 4]}, "to": {"atom": 4}}
+      ],
+      "products": [
+        "[CH3:1][C:2](=[OH+:3])[O:8][CH3:7]",
+        "[OH2:4]"
+      ]
+    },
+    {
+      "label": "Deprotonation",
+      "type": "equilibrium",
+      "reactants": [
+        "[CH3:1][C:2](=[O+:3][H:5])[O:8][CH3:7]",
+        "[OH2:6]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 6}, "to": {"new_bond": [6, 5]}},
+        {"from": {"bond": [3, 5]}, "to": {"atom": 3}}
+      ],
+      "products": [
+        "[CH3:1][C:2](=[O:3])[O:8][CH3:7]",
+        "[H:5][OH2+:6]"
+      ]
+    }
+  ]
+}

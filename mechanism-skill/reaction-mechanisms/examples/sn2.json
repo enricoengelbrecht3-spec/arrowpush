@@ -1,0 +1,22 @@
+{
+  "title": "SN2 reaction of bromomethane with hydroxide",
+  "steps": [
+    {
+      "label": "Backside attack",
+      "type": "forward",
+      "reactants": [
+        "[OH-:1]",
+        "[CH3:2][Br:3]"
+      ],
+      "arrows": [
+        {"from": {"lone_pair": 1}, "to": {"new_bond": [1, 2]}},
+        {"from": {"bond": [2, 3]}, "to": {"atom": 3}}
+      ],
+      "products": [
+        "[OH:1][CH3:2]",
+        "[Br-:3]"
+      ],
+      "conditions": {"above": "NaOH", "below": "H2O"}
+    }
+  ]
+}
