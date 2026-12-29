@@ -1,5 +1,6 @@
 {
   "title": "Aldol addition of acetaldehyde",
+  "compounds": {"1": "CC=O", "2": "C=C[O-]", "3": "CC([O-])CC=O", "4": "CC(O)CC=O"},
   "steps": [
     {
       "label": "Enolate formation",

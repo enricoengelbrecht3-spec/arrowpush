@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import replace
 
 try:
     import rdkit  # noqa: F401
@@ -51,7 +50,7 @@ def main(argv=None):
     sub.add_argument("-o", "--output", required=True, metavar="OUT.svg")
     sub.add_argument("--cdxml", metavar="OUT.cdxml", help="also write an editable ChemDraw file")
     sub.add_argument("--transparent", action="store_true", help="no white background")
-    sub.add_argument("--mono", action="store_true", help="draw curved arrows in black")
+    sub.add_argument("--mono", action="store_true", help="black curved arrows in the SVG")
     args = parser.parse_args(argv)
 
     mechanism = check(args.input)
@@ -61,7 +60,7 @@ def main(argv=None):
         print(f"OK: {len(mechanism.steps)} step(s), electron bookkeeping is consistent")
         return 0
 
-    from layout import layout
+    from layout import layout, layout_for_chemdraw
     from to_svg import to_svg
 
     scene = layout(mechanism)
@@ -69,9 +68,7 @@ def main(argv=None):
     if args.cdxml:
         from to_cdxml import to_cdxml
 
-        # Lone pairs are not drawn there, so the arrows start closer to their atoms.
-        bare = layout(replace(mechanism, lone_pair_style="none"))
-        files[args.cdxml] = to_cdxml(bare, args.mono)
+        files[args.cdxml] = to_cdxml(layout_for_chemdraw(mechanism))
     for path, text in files.items():
         try:
             with open(path, "w", encoding="utf-8", newline="\n") as handle:

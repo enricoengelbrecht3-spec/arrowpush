@@ -48,6 +48,9 @@ class Mechanism:
     title: str = ""
     show_lone_pairs: str = "arrows"
     lone_pair_style: str = "lines"
+    show_title: bool = False
+    show_step_names: bool = False
+    compounds: dict[str, str] = field(default_factory=dict)  # number -> plain SMILES
 
 
 # --------------------------------------------------------------------------
@@ -73,7 +76,8 @@ def from_dict(data) -> Mechanism:
     errors: list[str] = []
     if not isinstance(data, dict):
         raise FormatError("The top level must be a JSON object with a 'steps' list")
-    _unknown_keys(data, {"title", "steps", "show_lone_pairs", "lone_pair_style"}, "Top level", errors)
+    allowed = {"title", "steps", "show_lone_pairs", "lone_pair_style", "compounds"}
+    _unknown_keys(data, allowed | {"show_title", "show_step_names"}, "Top level", errors)
     title = _text(data, "title", "Top level", errors)
     pairs = data.get("show_lone_pairs", "arrows")
     if pairs not in LONE_PAIR_OPTIONS:
@@ -86,6 +90,19 @@ def from_dict(data) -> Mechanism:
         errors.append(
             f"Top level: 'lone_pair_style' must be one of {', '.join(LONE_PAIR_STYLES)}, got {style!r}"
         )
+    shown = {}
+    for key in ("show_title", "show_step_names"):
+        shown[key] = data.get(key, False)
+        if not isinstance(shown[key], bool):
+            errors.append(f"Top level: '{key}' must be true or false, got {shown[key]!r}")
+    compounds = data.get("compounds", {})
+    if not isinstance(compounds, dict) or not all(
+        number.strip() and isinstance(smiles, str) and smiles.strip()
+        for number, smiles in compounds.items()
+    ):
+        errors.append(
+            "Top level: 'compounds' must map each number to a SMILES, e.g. {\"1\": \"CC=O\"}"
+        )
     raw_steps = data.get("steps")
     steps = []
     if not isinstance(raw_steps, list) or not raw_steps:
@@ -95,7 +112,7 @@ def from_dict(data) -> Mechanism:
             steps.append(_step(raw, f"Step {number}", errors))
     if errors:
         raise FormatError(errors)
-    return Mechanism(steps, title, pairs, style)
+    return Mechanism(steps, title, pairs, style, compounds=compounds, **shown)
 
 
 def _step(raw, where, errors):

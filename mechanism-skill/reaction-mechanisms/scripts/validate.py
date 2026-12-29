@@ -143,6 +143,7 @@ def validate(mechanism: Mechanism) -> Report:
         for mols in (reactants, products):
             if mols is not None:
                 memory.remember(mols, number)
+    report.errors += match_compounds(mechanism)[1]
     return report
 
 
@@ -167,6 +168,60 @@ def _parse_side(smiles_list, role, where, report):
             owner.setdefault(atom.GetAtomMapNum(), number)
         mols.append(mol)
     return mols if ok else None
+
+
+# --------------------------------------------------------------------------
+# Compound numbers
+
+
+def _plain(mol, stereo):
+    """Canonical SMILES without map numbers; drawn hydrogens become counts."""
+    mol = Chem.Mol(mol)
+    for atom in mol.GetAtoms():
+        atom.SetAtomMapNum(0)
+    try:
+        with rdBase.BlockLogs():
+            if not stereo:
+                Chem.RemoveStereochemistry(mol)
+            flags = Chem.SanitizeFlags.SANITIZE_ALL ^ Chem.SanitizeFlags.SANITIZE_CLEANUP
+            Chem.SanitizeMol(mol, flags)
+            return Chem.MolToSmiles(Chem.RemoveHs(mol), isomericSmiles=stereo)
+    except Exception:
+        return None
+
+
+def match_compounds(mechanism):
+    """Return ({species as written: compound number}, errors)."""
+    if not mechanism.compounds:
+        return {}, []
+    species, names, errors, used = {}, {}, [], {}
+    for step in mechanism.steps:
+        for smiles in step.reactants + step.products:
+            try:
+                species[smiles] = parse_species(smiles)
+            except FormatError:
+                pass  # reported with its step
+    for number, smiles in mechanism.compounds.items():
+        with rdBase.BlockLogs():
+            mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            errors.append(f"Compound {number}: invalid SMILES {smiles!r}")
+            continue
+        # Stereochemistry only counts if the number's SMILES states it.
+        stereo = Chem.MolToSmiles(mol) != Chem.MolToSmiles(mol, isomericSmiles=False)
+        wanted = _plain(mol, stereo)
+        found = [text for text, m in species.items() if _plain(m, stereo) == wanted]
+        if not found:
+            errors.append(
+                f"Compound {number}: {smiles!r} does not occur in any step.\n"
+                f"  Write it without map numbers, with the same charges as in the step."
+            )
+        for text in found:
+            if used.setdefault(text, number) != number:
+                errors.append(f"Compounds {used[text]} and {number} are the same molecule {smiles!r}")
+                break
+            names[text] = number
+    return names, errors
 
 
 # --------------------------------------------------------------------------

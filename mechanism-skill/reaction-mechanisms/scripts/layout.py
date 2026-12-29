@@ -9,14 +9,14 @@ from __future__ import annotations
 import itertools
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdCoordGen, rdDepictor
 
 from model import Mechanism, parse_species
-from validate import State
+from validate import State, match_compounds
 
 BOND = 14.4
 LINE = 0.6
@@ -31,8 +31,12 @@ DOT = 0.8  # radius of an electron dot
 PAIR_GAP = 3.3  # distance between the two dots of a pair
 PAIR_LINE = 5.6  # length of a lone pair drawn as a line
 PAIR_WIDTH = 0.9
-HEAD = 4.6
-HEAD_HALF = 1.7
+HEAD = 4.8  # curved arrows: length and half width of the head
+HEAD_HALF = 1.2
+BIG_HEAD = 9.0  # reaction arrows
+BIG_HEAD_HALF = 2.25
+NOTCH = 0.875  # length of a head along its axis, relative to its full length
+CIRCLE = 3.93  # radius of a circled charge
 MARGIN = 14.0
 ROW_WIDTH = 540.0 - 2 * MARGIN  # one ChemDraw page
 STACK = 8.4  # line distance of an H above or below its atom, as in ChemDraw
@@ -50,14 +54,14 @@ class Run:
     x: float
     y: float
     size: float
-    style: str = "normal"  # normal | sub | sup | charge (sup that stands apart from the label)
+    style: str = "normal"  # normal | sub | sup | charge (sup apart from the label) | circle
 
 
 @dataclass
 class Label:
     runs: list[Run]
     boxes: list[tuple]  # ink boxes (x0, y0, x1, y1)
-    kind: str = "atom"  # atom | plus | condition | step-label | title
+    kind: str = "atom"  # atom | plus | condition | step-label | title | number
     side: str = "right"  # where the hydrogens of an atom label are
     bold: bool = False
     step: int = 0
@@ -169,6 +173,8 @@ def text_width(text, size, bold=False):
 
 
 def _ink(run, bold=False):
+    if run.style == "circle":
+        return (run.x, run.y - CIRCLE, run.x + 2 * CIRCLE, run.y + CIRCLE)
     x1 = run.x + text_width(run.text, run.size, bold)
     if run.text == "\u2212":
         return (run.x + 0.3, run.y - 0.42 * run.size, x1 - 0.3, run.y - 0.29 * run.size)
@@ -316,7 +322,9 @@ def _crosses(points, a, b):
 class Species:
     """One molecule: chemistry plus its position while the state is composed."""
 
-    def __init__(self, smiles, pair_gap=PAIR_LINE):
+    def __init__(self, smiles, pair_gap=PAIR_LINE, circled=False, number=""):
+        self.circled = circled  # charges as circled symbols
+        self.number = number
         self.pair_gap = pair_gap or PAIR_GAP
         self.hide_pairs = pair_gap is None
         self.paired = set()  # atoms that show their lone pairs
@@ -510,7 +518,7 @@ def _make_labels(species):
     ring = {a.GetAtomMapNum(): a.IsInRing() for a in species.mol.GetAtoms()}
     for m in wanted:
         core[m] = _atom_label(species, m, "right", "right", bare=True)
-    for m in wanted * 2:  # the second round sees where all other labels ended up
+    for m in wanted * 3:  # later rounds see where all other labels ended up
         h, charge = species.state.hydrogens[m], species.state.charge(m)
         best = None
         for rank, (side, sign) in enumerate(
@@ -525,7 +533,7 @@ def _make_labels(species):
             if not species.neighbours[m] and h > 2 and side == "left":
                 cost += 0 if species.element(m) == 8 else 2
                 cost -= 1.0 * (species.element(m) == 8)  # H3O+, but NH3 and CH4
-            if charge < 0 and sign in ("up", "down"):
+            if charge < 0 and sign in ("up", "down") and not species.circled:
                 cost += 8  # a minus there looks like a lone pair line
             if side == sign and side in ("up", "down") or h and sign == f"low {side}":
                 continue
@@ -538,6 +546,9 @@ def _make_labels(species):
                 a, b = species.pos[m], species.pos[n]
                 samples = a + np.linspace(0.1, 1, 12)[:, None] * (b - a)
                 cost += 1.5 * sum(_inside(p, box, 1.8) for p in samples for box in extra)
+                hydrogen = [_ink(run) for run in label.runs if run.text == "H"]
+                if species.element(m) != 1 and h:  # a bond must never run into the H
+                    cost += 10 * any(_inside(p, box, 0.3) for p in samples for box in hydrogen)
             for other in species.maps:
                 if other != m:
                     cost += 6 * any(_inside(species.pos[other], box, 2.0) for box in extra)
@@ -586,7 +597,9 @@ def _atom_label(species, m, side, sign, bare=False):
         stacked.append(Run("H", hx, base + dy, FONT))
         if count:
             stacked.append(Run(count, hx + text_width("H", FONT), base + dy + 2.0, SMALL, "sub"))
-    if charge:
+    if abs(charge) == 1 and species.circled:
+        stacked.append(_circle(species.pos[m], charge, sign, [_ink(r) for r in [*before, element, *after, *stacked]]))
+    elif charge:
         text = (str(abs(charge)) if abs(charge) > 1 else "") + ("+" if charge > 0 else "\u2212")
         w = text_width(text, SMALL)
         # Leave room for a lone pair line between the symbol and its charge.
@@ -607,6 +620,23 @@ def _atom_label(species, m, side, sign, bare=False):
                 stacked.append(Run(text, x - w / 2, top if sign == "up" else under, SMALL, "charge"))
     runs = before + [element] + after + stacked
     return Label(runs, [_ink(r) for r in runs], side=side, core=len(before))
+
+
+def _circle(position, charge, sign, boxes):
+    """A circled charge as close to the atom as the label allows."""
+    u = _unit({
+        "right": (1, -1), "left": (-1, -1), "up": (0, -1), "down": (0, 1),
+        "low right": (1, 1), "low left": (-1, 1),
+    }[sign])  # fmt: skip
+    r = 9.2
+    while True:
+        x, y = position + u * r
+        gaps = (
+            math.hypot(max(b[0] - x, 0, x - b[2]), max(b[1] - y, 0, y - b[3])) for b in boxes
+        )
+        if min(gaps) >= CIRCLE + 1.0:
+            return Run("+" if charge > 0 else "\u2212", x - CIRCLE, y, SMALL, "circle")
+        r += 0.2
 
 
 # --- bonds -----------------------------------------------------------------
@@ -828,7 +858,8 @@ class StateLayout:
             )  # fmt: skip
             own = next((m for c in contacts for m in c if self.owner[m] is s), None)
             gap = 0.0 if i == 0 else 24.0 if not touch else 46.0 if frozenset(touch) in fishhooks else 34.0
-            dy = -(box[1] + box[3]) / 2
+            heights = [p[1] for p in s.pos.values()]
+            dy = -(min(heights) + max(heights)) / 2  # charges must not push a label off the line
             if touch:
                 dy = self.owner[touch[0]].pos[touch[0]][1] - s.pos[touch[1]][1]
             elif own:
@@ -1105,9 +1136,21 @@ class StateLayout:
     def positions(self):
         return {m: s.pos[m].copy() for s in self.species for m in s.maps}
 
-    def emit(self, scene, delta):
+    def number_line(self):
+        """Lowest point of the drawing if a compound number goes below it."""
+        return self.extent()[3] if any(s.number for s in self.species) else None
+
+    def emit(self, scene, delta, number_line):
         for s in self.species:
             s.shift(delta)
+            if s.number:
+                box = s.box()
+                scene.texts.append(
+                    _text_label(
+                        [(s.number, "normal")], (box[0] + box[2]) / 2, number_line, FONT, "number",
+                        True, self.number,
+                    )
+                )  # fmt: skip
             atoms = [
                 SceneAtom(
                     m, s.element(m), *map(float, s.pos[m]), int(s.state.charge(m)),
@@ -1148,7 +1191,7 @@ def _finish_curve(curve, electrons, step, number):
     away = np.linalg.norm(pts - tip, axis=1)
     index = max(int(np.nonzero(away > size * 0.95)[0][-1]), 1) if (away > size * 0.95).any() else 1
     u = _unit(tip - pts[index])
-    cut = np.nonzero(away > size * 0.75)[0]
+    cut = np.nonzero(away > size * NOTCH)[0]
     t = fine[cut[-1]] if len(cut) else 0.5
     p01, p12, p23 = (curve[i] + (curve[i + 1] - curve[i]) * t for i in range(3))
     p012, p123 = p01 + (p12 - p01) * t, p12 + (p23 - p12) * t
@@ -1169,16 +1212,20 @@ def _finish_curve(curve, electrons, step, number):
     )
 
 
-def _head(tip, u, kind="full", scale=1.0):
+def _head(tip, u, kind="full", scale=1.0, length=HEAD, half=HEAD_HALF):
     n = np.array([-u[1], u[0]])  # to the right of the direction of travel
-    n = n * scale
-    back, notch = tip - u * HEAD * scale, tip - u * HEAD * 0.75 * scale
+    length, half = length * scale, half * scale
+    back, notch = tip - u * length, tip - u * length * NOTCH
     points = {
-        "full": [tip, back + n * HEAD_HALF, notch, back - n * HEAD_HALF],
-        "left": [tip, back - n * HEAD_HALF * 1.2, notch - n * 0.0],
-        "right": [tip, back + n * HEAD_HALF * 1.2, notch + n * 0.0],
+        "full": [tip, back + n * half, notch, back - n * half],
+        "left": [tip, back - n * half, notch],
+        "right": [tip, back + n * half, notch],
     }[kind]
     return Head([tuple(map(float, p)) for p in points], kind)
+
+
+def _big_head(tip, u, kind="full"):
+    return _head(tip, u, kind, length=BIG_HEAD, half=BIG_HEAD_HALF)
 
 
 # --------------------------------------------------------------------------
@@ -1186,11 +1233,11 @@ def _head(tip, u, kind="full", scale=1.0):
 
 
 class ArrowLayout:
-    def __init__(self, number, step):
+    def __init__(self, number, step, show_name):
         self.number, self.step = number, step
         self.above = [style_formula(t) for t in _balanced(step.above, 90, TEXT)]
         self.below = [style_formula(t) for t in _balanced(step.below, 90, TEXT)]
-        self.name = [style_name(t) for t in _balanced(step.label, 78, TEXT, True)]
+        self.name = [style_name(t) for t in _balanced(step.label if show_name else "", 78, TEXT, True)]
         widths = [_styled_width(t, TEXT) for t in self.above + self.below]
         widths += [_styled_width(t, TEXT, True) for t in self.name]
         self.width = max([42.0] + [w + 8 for w in widths])
@@ -1202,14 +1249,14 @@ class ArrowLayout:
         u, v = np.array([1.0, 0.0]), np.array([-1.0, 0.0])
         kind = self.step.type
         if kind == "equilibrium":
-            g = 1.5
+            g = 0.9
             lines = [(x0, y - g, x1 - 1, y - g), (x0 + 1, y + g, x1, y + g)]
-            heads = [_head(np.array([x1, y - g]), u, "left"), _head(np.array([x0, y + g]), v, "left")]
+            heads = [_big_head(np.array([x1, y - g]), u, "left"), _big_head(np.array([x0, y + g]), v, "left")]
         elif kind == "resonance":
-            lines = [(x0 + 3, y, x1 - 3, y)]
-            heads = [_head(np.array([x1, y]), u), _head(np.array([x0, y]), v)]
+            lines = [(x0 + 7, y, x1 - 7, y)]
+            heads = [_big_head(np.array([x1, y]), u), _big_head(np.array([x0, y]), v)]
         else:
-            lines, heads = [(x0, y, x1 - 3, y)], [_head(np.array([x1, y]), u)]
+            lines, heads = [(x0, y, x1 - 7, y)], [_big_head(np.array([x1, y]), u)]
         scene.arrows.append(ReactionArrow(kind, lines, heads, (x0, y), (x1, y), self.number))
         centre, base = (x0 + x1) / 2, y - 5.5
         for styled in reversed(self.above):
@@ -1229,21 +1276,31 @@ class ArrowLayout:
 # Page
 
 
-def layout(mechanism: Mechanism) -> Scene:
+def layout_for_chemdraw(mechanism: Mechanism) -> Scene:
+    """ChemDraw files have circled charges and no lone pairs."""
+    return layout(replace(mechanism, lone_pair_style="none"), circled=True)
+
+
+def layout(mechanism: Mechanism, circled=False) -> Scene:
+    numbers = match_compounds(mechanism)[0]
+
+    def make(smiles):
+        return Species(smiles, pair_gap, circled, numbers.get(smiles, ""))
+
     show_all = mechanism.show_lone_pairs == "all"
     pair_gap = {"lines": PAIR_LINE, "dots": PAIR_GAP, "none": None}[mechanism.lone_pair_style]
     states, previous, groups, made = [], {}, [], []
     for number, step in enumerate(mechanism.steps, 1):
-        species = [Species(s, pair_gap) for s in step.reactants]
+        species = [make(s) for s in step.reactants]
         used = {m for s in species for m in s.maps}
         # By-products that the next step does not use are still shown, once.
-        species += [Species(s, pair_gap) for s in made if not used & set(Species(s).maps)]
+        species += [make(s) for s in made if not used & set(Species(s).maps)]
         state = StateLayout(number, species, previous, groups, step.arrows, show_all)
         states.append(state)
         previous, made = state.positions(), step.products
         groups = [s.key for s in species]
-    states.append(StateLayout(len(mechanism.steps) + 1, [Species(s, pair_gap) for s in made], previous, groups, [], show_all))
-    arrows = [ArrowLayout(i, step) for i, step in enumerate(mechanism.steps, 1)]
+    states.append(StateLayout(len(mechanism.steps) + 1, [make(s) for s in made], previous, groups, [], show_all))
+    arrows = [ArrowLayout(i, step, mechanism.show_step_names) for i, step in enumerate(mechanism.steps, 1)]
 
     gap = 12.0
     rows, width = [[states[0]]], _wide(states[0])
@@ -1257,7 +1314,7 @@ def layout(mechanism: Mechanism) -> Scene:
 
     scene = Scene(title=mechanism.title)
     y = MARGIN
-    if mechanism.title:
+    if mechanism.title and mechanism.show_title:
         styled = style_name(mechanism.title)
         w = _styled_width(styled, 12, True)
         scene.texts.append(_text_label(styled, MARGIN + w / 2, y + CAP * 12, 12, "title", True))
@@ -1267,13 +1324,19 @@ def layout(mechanism: Mechanism) -> Scene:
         up = max(i.up if isinstance(i, ArrowLayout) else i.level() - i.extent()[1] for i in row)
         down = max(i.down if isinstance(i, ArrowLayout) else i.extent()[3] - i.level() for i in row)
         axis, x = y + up, MARGIN
+        # The numbers of a row stand on one line below its molecules.
+        lines = [i.number_line() for i in row if isinstance(i, StateLayout)]
+        lines = [line for line in lines if line is not None]
+        number_line = max(lines, default=0) + 5 + CAP * FONT
+        if lines:
+            down = max(down, number_line)
         for item in row:
             if isinstance(item, ArrowLayout):
                 item.emit(scene, x, axis)
                 x += item.width + gap
             else:
                 box = item.extent()
-                item.emit(scene, np.array([x - box[0], axis - item.level()]))
+                item.emit(scene, np.array([x - box[0], axis - item.level()]), axis + number_line)
                 x += box[2] - box[0] + gap
         scene.width = max(scene.width, x - gap)
         y = axis + down + 26

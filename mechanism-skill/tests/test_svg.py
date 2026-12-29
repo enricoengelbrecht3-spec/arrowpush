@@ -142,6 +142,16 @@ def test_minus_signs_do_not_look_like_lone_pairs(path):
                 assert abs((box[0] + box[2]) / 2 - atom.x) > 3
 
 
+def test_title_and_step_names_are_optional(example):
+    def kinds(**options):
+        data = {**example("sn2"), **options}
+        return {t.kind for t in layout(from_dict(data)).texts}
+
+    assert kinds().isdisjoint({"title", "step-label"})
+    assert "title" in kinds(show_title=True) and "step-label" not in kinds(show_title=True)
+    assert "step-label" in kinds(show_step_names=True)
+
+
 def test_fishhooks_have_half_heads():
     kinds = [c.head.kind for c in scene_of(RADICAL).curved]
     assert len(kinds) == 3 and set(kinds) <= {"left", "right"}

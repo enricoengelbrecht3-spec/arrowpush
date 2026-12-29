@@ -27,7 +27,9 @@ A mechanism is one JSON object.
 | Field | Meaning |
 |---|---|
 | `steps` | Required list of steps, in order. |
-| `title` | Optional heading. |
+| `title` | Name of the mechanism. Drawn as a heading only with `"show_title": true`. |
+| `show_step_names` | `true` draws each step's `label` above its reaction arrow. Default `false`. |
+| `compounds` | Optional compound numbers, see below. |
 | `show_lone_pairs` | `"arrows"` (default): on atoms where an arrow starts at a lone pair. `"all"`: everywhere. |
 | `lone_pair_style` | `"lines"` (default), `"dots"` or `"none"`. ChemDraw files never contain lone pairs. |
 
@@ -38,7 +40,7 @@ A mechanism is one JSON object.
 | `reactants`, `products` | Required. One SMILES per molecule, in left-to-right drawing order. |
 | `arrows` | Required. All curved arrows of this step; they act together. |
 | `type` | `"forward"` (default), `"equilibrium"` or `"resonance"`. |
-| `label` | Optional step name above the reaction arrow. |
+| `label` | Step name. Drawn only with `"show_step_names": true`. |
 | `conditions` | Optional `{"above": "...", "below": "..."}`. Write formulas plainly: `H2SO4` gets its subscripts automatically. |
 
 ## Species
@@ -62,6 +64,18 @@ A mechanism is one JSON object.
   exactly where you write them.
 - Nitro groups and similar are written charge-separated: `[N+:2](=[O:3])[O-:1]`.
 - Stereochemistry (`@`, `@@`, `/`, `\`) is drawn, but the arrows cannot prove it.
+
+## Compound numbers
+
+`compounds` maps each number to plain SMILES **without** map numbers:
+
+```json
+"compounds": {"1": "CC=O", "2": "C=C[O-]", "3a": "CC(O)CC=O"}
+```
+
+The number is drawn in bold below every occurrence of that molecule. Charges must
+match the step. Number the organic species that the text refers to, not water, acids
+or bases.
 
 ## Arrows
 

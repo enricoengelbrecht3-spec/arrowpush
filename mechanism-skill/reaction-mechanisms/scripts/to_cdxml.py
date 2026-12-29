@@ -1,8 +1,8 @@
 """Write a scene as CDXML for ChemDraw. No chemistry and no layout decisions here.
 
 Attribute names and units follow a file saved by ChemDraw 25 and the CDXML DTD:
-arrowhead sizes are hundredths of the line width, colour 2 is the first entry of
-the colour table, and a symbol's BoundingBox is its centre plus a size point.
+arrowhead sizes are hundredths of the line width, and a symbol's BoundingBox is its
+centre plus a size point.
 """
 
 from __future__ import annotations
@@ -13,8 +13,7 @@ from itertools import count
 
 from layout import BOLD, BOND, FONT, LINE, TEXT, text_width
 
-ACCENT = (0xC0, 0x16, 0x2C)
-BLACK, RED = "0", "4"
+BLACK = "0"
 PAGE = (540.0, 720.0)
 FACES = {"normal": 0, "sub": 32, "sup": 64}
 DISPLAY = {"wedge": "WedgeBegin", "hash": "WedgedHashBegin"}
@@ -31,13 +30,12 @@ def _xy(*values):
 
 
 def _is_charge(run):
-    return run.style in ("sup", "charge")
+    return run.style in ("sup", "charge", "circle")
 
 
 class _Writer:
-    def __init__(self, scene, mono):
+    def __init__(self, scene):
         self.scene = scene
-        self.accent = BLACK if mono else RED
         self.ids = count(1)
         self.depth = count(1)
 
@@ -65,8 +63,8 @@ class _Writer:
             },
         )  # fmt: skip
         colours = ET.SubElement(root, "colortable")
-        for rgb in ((255, 255, 255), (0, 0, 0), ACCENT):
-            ET.SubElement(colours, "color", dict(zip("rgb", (_n(v / 255) for v in rgb))))
+        for rgb in ((1, 1, 1), (0, 0, 0)):
+            ET.SubElement(colours, "color", dict(zip("rgb", map(str, rgb))))
         fonts = ET.SubElement(root, "fonttable")
         ET.SubElement(fonts, "font", id="3", charset="iso-8859-1", name="Arial")
         wide, high = (max(1, math.ceil(v / p)) for v, p in zip((scene.width, scene.height), PAGE))
@@ -178,6 +176,8 @@ class _Writer:
             piece.text = run.text.replace("\u2212", "-")
             return
         kind = "Plus" if run.text == "+" else "Minus"
+        if run.style == "circle":
+            kind = f"Circle{kind}"
         graphic = self.symbol(fragment, kind, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         ET.SubElement(graphic, "represent", attribute="Charge", object=node)
 
@@ -194,7 +194,7 @@ class _Writer:
             page, "t", p=_xy(label.runs[0].x, label.runs[0].y), InterpretChemically="no",
             Justification="Left",
         )  # fmt: skip
-        sizes = {"plus": 12, "title": 12}
+        sizes = {"plus": 12, "title": 12, "number": FONT}
         self.runs(text, label.runs, sizes.get(label.kind, TEXT), label.bold)
 
     def head_sizes(self, head):
@@ -215,7 +215,7 @@ class _Writer:
         p0, p1, p2, p3 = arrow.points
         # Each anchor has its incoming handle before it and its outgoing handle after it.
         self.draw(
-            page, "curve", color=self.accent, FillType="None",
+            page, "curve", FillType="None",
             ArrowheadHead=HEADS[arrow.head.kind], **self.head_sizes(arrow.head),
             CurvePoints=_xy(*p0, *p0, *p1, *p2, *p3, *p3),
         )  # fmt: skip
@@ -238,8 +238,8 @@ class _Writer:
         )  # fmt: skip
 
 
-def to_cdxml(scene, mono=False):
-    root = _Writer(scene, mono).document()
+def to_cdxml(scene):
+    root = _Writer(scene).document()
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd">\n'

@@ -8,8 +8,8 @@ import pytest
 from rdkit import Chem
 
 import mechanism as cli
-from conftest import MECHANISMS, RADICAL, scene_of
-from layout import layout
+from conftest import MECHANISMS, RADICAL, chemdraw_scene_of as scene_of
+from layout import layout_for_chemdraw as layout
 from model import from_dict, load
 from to_cdxml import to_cdxml
 
@@ -124,7 +124,7 @@ def test_every_visible_charge_is_stored_and_drawn_once(path):
         assert "+" not in text and "-" not in text
         assert symbols[node.get("id")] == bool(node.get("Charge"))
     kinds = {g.get("SymbolType") for g in root.iter("graphic")}
-    assert kinds <= {"Plus", "Minus", "Electron"}  # and no lone pairs
+    assert kinds <= {"CirclePlus", "CircleMinus", "Electron"}  # and no lone pairs
 
 
 @each
@@ -181,7 +181,7 @@ AMINE = "[CH3:11][CH2:12][NH:13][CH2:14][CH3:15]"  # its H is drawn above or bel
 
 
 def test_stacked_labels_and_text_escaping():
-    data = {"title": "A < B & C", "steps": [{
+    data = {"title": "A < B & C", "show_title": True, "steps": [{
         "reactants": ["[NH:1]1[CH2:2][CH2:3][CH2:4][CH2:5][CH2:6]1", "[H:7][Cl:8]", AMINE],
         "arrows": [{"from": {"lone_pair": 1}, "to": {"new_bond": [1, 7]}},
                    {"from": {"bond": [7, 8]}, "to": {"atom": 8}}],
@@ -201,3 +201,56 @@ def test_command_line_writes_cdxml_only_on_request(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["a.svg"]
     assert cli.main(["render", source, "-o", str(svg), "--cdxml", str(cdxml)]) == 0
     ET.parse(cdxml)
+
+
+@each
+def test_arrow_style(path):
+    """Black arrows with the head sizes of the author's own ChemDraw files."""
+    root = tree_of(path)
+    size = ("HeadSize", "ArrowheadCenterSize", "ArrowheadWidth")
+    for arrow in root.iter("arrow"):
+        assert [arrow.get(k) for k in size] == ["1500", "1312", "375"]
+        assert arrow.get("ArrowShaftSpacing") in (None, "300")
+    curves = [[int(c.get(k)) for k in size] for c in root.iter("curve")]
+    assert max(curves) == [800, 700, 200]
+    assert all(c.get("color") is None for c in root.iter("curve"))
+
+
+@each
+def test_circled_charges_touch_nothing(path):
+    scene = scene_of(path)
+    boxes = [(a.label, b) for m in scene.molecules for a in m.atoms if a.label for b in a.label.boxes]
+    for molecule in scene.molecules:
+        for atom in molecule.atoms:
+            for run, box in zip(atom.label.runs, atom.label.boxes) if atom.label else ():
+                if run.style != "circle":
+                    continue
+                x, y, r = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, (box[2] - box[0]) / 2
+                for _, b in boxes:
+                    if b != box:
+                        gap = math.hypot(max(b[0] - x, 0, x - b[2]), max(b[1] - y, 0, y - b[3]))
+                        assert gap > r, (atom, b)
+
+
+def test_compound_numbers():
+    path = next(p for p in MECHANISMS if p.stem == "aldol")
+    texts = ["".join(t.itertext()) for t in tree_of(path).find("page").findall("t")]
+    assert [t for t in texts if t.isdigit()] == ["1", "2", "1", "3", "4"]
+
+
+@each
+def test_no_bond_runs_into_a_hydrogen_label(path):
+    for molecule in scene_of(path).molecules:
+        spots = {a.map: (a.x, a.y) for a in molecule.atoms}
+        for atom in molecule.atoms:
+            if not atom.label or len(atom.label.runs) < 2:
+                continue
+            boxes = [b for r, b in zip(atom.label.runs, atom.label.boxes) if r.text == "H"]
+            for bond in molecule.bonds:
+                if atom.map not in (bond.begin, bond.end):
+                    continue
+                other = spots[bond.end if bond.begin == atom.map else bond.begin]
+                for i in range(1, 40):
+                    x = atom.x + (other[0] - atom.x) * i / 40
+                    y = atom.y + (other[1] - atom.y) * i / 40
+                    assert not any(b[0] < x < b[2] and b[1] < y < b[3] for b in boxes), atom

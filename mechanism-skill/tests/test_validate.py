@@ -6,7 +6,7 @@ import pytest
 import mechanism as cli
 from conftest import MECHANISMS, EXAMPLES
 from model import FormatError, from_dict, load, parse_species
-from validate import State, validate
+from validate import State, match_compounds, validate
 
 
 def errors_of(data):
@@ -327,6 +327,30 @@ def test_bad_smiles(smiles, message):
 def test_duplicate_map_number_across_species():
     text = "\n".join(errors_of(sn2(reactants=["[OH-:1]", "[CH3:1][Br:3]"])))
     assert "reactant 2: map number 1 is already used in reactant 1" in text
+
+
+# --- compound numbers -------------------------------------------------------
+
+
+def test_compound_numbers_match_with_exposed_hydrogens(example):
+    names, errors = match_compounds(from_dict(example("aldol")))
+    assert errors == []
+    # Acetaldehyde is number 1 with and without a drawn hydrogen.
+    assert names["[H:2][CH2:3][CH:4]=[O:5]"] == names["[CH3:6][CH:7]=[O:8]"] == "1"
+    assert names["[O:5]=[CH:4][CH2:3][CH:7]([CH3:6])[O:8][H:2]"] == "4"
+
+
+@pytest.mark.parametrize(
+    "compounds, message",
+    [
+        ({"9": "CCCC"}, "Compound 9: 'CCCC' does not occur in any step"),
+        ({"9": "C("}, "Compound 9: invalid SMILES"),
+        ({"1": "CC=O", "2": "O=CC"}, "Compounds 1 and 2 are the same molecule"),
+    ],
+)
+def test_wrong_compound_numbers(example, compounds, message):
+    data = {**example("aldol"), "compounds": compounds}
+    assert message in "\n".join(errors_of(data))
 
 
 # --- format and command line ------------------------------------------------

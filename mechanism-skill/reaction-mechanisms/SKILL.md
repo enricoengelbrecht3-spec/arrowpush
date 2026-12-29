@@ -53,6 +53,7 @@ working or output folder, not in here.
    `reactants` so that reacting partners are neighbours, or split a crowded step.
 7. **Give the user the SVG** with a short explanation of each step, in the user's
    language. Write `title`, `label` and `conditions` in that language as well.
+   The drawing shows no title and no step names, so name the steps in your text.
 
 ## Rules
 
@@ -68,4 +69,10 @@ working or output folder, not in here.
   arrow. Set `"show_lone_pairs": "all"` only if the user wants every lone pair,
   and `"lone_pair_style": "dots"` only if the user prefers dots. ChemDraw files leave lone
   pairs out.
+- Always fill in `title` and `label`, but they are only drawn with `"show_title": true` or
+  `"show_step_names": true`. Set these if the user asks for them.
+- Add compound numbers (`compounds`) if the user wants them or if your explanation has to
+  refer to several intermediates.
+- SVG has red curved arrows and plain charges. ChemDraw files have black arrows and circled
+  charges. This is intended.
 - The scripts work offline once RDKit is installed.
