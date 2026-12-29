@@ -1196,7 +1196,9 @@ def _finish_curve(curve, electrons, step, number):
     p01, p12, p23 = (curve[i] + (curve[i + 1] - curve[i]) * t for i in range(3))
     p012, p123 = p01 + (p12 - p01) * t, p12 + (p23 - p12) * t
     end = p012 + (p123 - p012) * t
-    shaft = [curve[0], p01, p012, end]
+    # Run straight into the notch: ChemDraw continues the last direction for the head.
+    notch = tip - u * size * NOTCH
+    shaft = [curve[0], p01, notch - u * np.linalg.norm(end - p012), notch]
     kind = "full"
     if electrons == 1:
         # The barb goes on the outer side of the bend.

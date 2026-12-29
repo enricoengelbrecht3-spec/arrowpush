@@ -9,6 +9,7 @@ from rdkit import Chem
 
 import mechanism as cli
 from conftest import MECHANISMS, RADICAL, chemdraw_scene_of as scene_of
+from layout import LINE
 from layout import layout_for_chemdraw as layout
 from model import from_dict, load
 from to_cdxml import to_cdxml
@@ -74,7 +75,13 @@ def test_curve_count_equals_json(path):
     for curve, arrow in zip(curves, scene_of(path).curved):
         points = [float(v) for v in curve.get("CurvePoints").split()]
         assert len(points) == 12
-        assert math.dist(points[8:10], arrow.points[3]) < 0.02
+        # ChemDraw draws the head beyond the end of the curve, along its last direction,
+        # and its tip has to land where the layout put it.
+        notch = float(curve.get("ArrowheadCenterSize")) / 100 * LINE
+        end, before = points[8:10], points[6:8]
+        reach = notch / math.dist(before, end)
+        tip = [e + (e - b) * reach for b, e in zip(before, end)]
+        assert math.dist(tip, arrow.points[3]) < 0.1
         half = arrow.electrons == 1
         assert (curve.get("ArrowheadHead") in ("HalfLeft", "HalfRight")) == half
 
@@ -254,3 +261,12 @@ def test_no_bond_runs_into_a_hydrogen_label(path):
                     x = atom.x + (other[0] - atom.x) * i / 40
                     y = atom.y + (other[1] - atom.y) * i / 40
                     assert not any(b[0] < x < b[2] and b[1] < y < b[3] for b in boxes), atom
+
+
+@each
+def test_arrow_tips_stay_outside_labels(path):
+    scene = scene_of(path)
+    boxes = [b for m in scene.molecules for a in m.atoms if a.label for b in a.label.boxes]
+    for arrow in scene.curved:
+        x, y = arrow.points[3]
+        assert not any(b[0] < x < b[2] and b[1] < y < b[3] for b in boxes), (arrow.step, arrow.number)

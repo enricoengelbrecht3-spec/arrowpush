@@ -212,7 +212,9 @@ class _Writer:
         }
 
     def curved_arrow(self, page, arrow):
-        p0, p1, p2, p3 = arrow.points
+        # ChemDraw adds the head beyond the last point of a curve: that point is the notch
+        # of the head, not its tip (measured in ChemDraw 25). Straight arrows end at the tip.
+        p0, p1, p2, p3 = arrow.shaft
         # Each anchor has its incoming handle before it and its outgoing handle after it.
         self.draw(
             page, "curve", FillType="None",
