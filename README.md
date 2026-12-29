@@ -30,8 +30,16 @@ uv sync
 uv run python tools/build_skill.py
 ```
 
-Then upload `mechanism-skill/dist/reaction-mechanisms.zip` as a skill in Claude. To
-update, build the zip again and replace the old version.
+This creates `mechanism-skill/dist/reaction-mechanisms.zip`. Add it to Claude:
+
+1. Click **Plugins** in the sidebar, or go to [claude.ai/plugins](https://claude.ai/plugins).
+2. Click **Add**, then select **Upload plugin**.
+3. Upload `reaction-mechanisms.zip`. You don't need to unpack it.
+
+The skill then appears under **Your plugins**. If the menus look different, see
+[Use Skills in Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+
+To update the skill, build the zip again and replace the old version.
 
 The skill needs Python 3.10 or newer and [RDKit](https://www.rdkit.org/). If RDKit is
 missing, the skill tells Claude to install it with pip. After that it works offline.
