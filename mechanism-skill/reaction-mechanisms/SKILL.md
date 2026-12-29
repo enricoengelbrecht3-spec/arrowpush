@@ -1,0 +1,70 @@
+---
+name: reaction-mechanisms
+description: >-
+  Create, check and draw organic reaction mechanisms with curved electron-pushing
+  arrows as SVG, and on request as an editable ChemDraw file (CDXML). Use whenever
+  the user wants to see, draw, explain or create a reaction mechanism, asks for
+  curved arrows, electron-pushing arrows, arrow pushing, fishhook arrows or
+  resonance structures of an organic reaction (for example "show me the mechanism
+  of the Claisen condensation"), or wants a mechanism for ChemDraw or as CDXML.
+  Auch auf Deutsch verwenden: Reaktionsmechanismus, Mechanismus zeichnen,
+  Mechanismus erklären, Elektronenpfeile, Elektronenfluss, Pfeilschreibweise,
+  mesomere Grenzstrukturen, ChemDraw-Datei.
+---
+
+# Reaction mechanisms
+
+You write only the chemistry, as `mechanism.json`. The scripts check the electron
+bookkeeping and do all the geometry. Never write coordinates, SVG or CDXML by hand.
+
+Paths below are relative to this skill folder. Save the user's files in the
+working or output folder, not in here.
+
+## Workflow
+
+1. **Check RDKit.** `python -c "import rdkit"`. If that fails:
+   `python -m pip install rdkit`. Nothing else is needed.
+2. **Work out the mechanism** before writing JSON: every step, every proton
+   transfer, every intermediate, and what happens to each by-product.
+3. **Write the JSON.** Read `references/format.md` first. Start from the closest file in
+   `examples/`:
+
+   | File | Shows |
+   |---|---|
+   | `sn2.json` | substitution in one step |
+   | `e1.json` | carbocation, loss of a leaving group, a hydrogen mapped only when it reacts |
+   | `aldol.json` | enolate chemistry, attack on C=O |
+   | `fischer.json` | acid catalysis, proton transfers, tetrahedral intermediate |
+   | `nitration.json` | aromatic ring, resonance steps |
+
+   Read `references/arrow-conventions.md` if an arrow is not obvious, and for
+   radicals.
+4. **Check.** `python scripts/mechanism.py check mechanism.json`
+   Each error names the step, arrow and atoms. Fix the chemistry until it passes.
+   Never change the stated products just to make an error disappear: first decide
+   which of the two, arrows or products, is chemically wrong. Read warnings too;
+   they mark things the check cannot prove.
+5. **Render.** `python scripts/mechanism.py render mechanism.json -o mechanism.svg`
+   Add `--cdxml mechanism.cdxml` only if the user asked for a ChemDraw file.
+   Other options: `--transparent` (no background), `--mono` (black arrows).
+6. **Look at the picture** before showing it. Convert the SVG to PNG if you cannot
+   view SVG. Check for overlaps and for arrows that seem to start or end at the
+   wrong place. If something is unclear, change the order of the molecules in
+   `reactants` so that reacting partners are neighbours, or split a crowded step.
+7. **Give the user the SVG** with a short explanation of each step, in the user's
+   language. Write `title`, `label` and `conditions` in that language as well.
+
+## Rules
+
+- If the mechanism is uncertain or debated, say so, and say which version you drew.
+- If the user's lecture material shows a different version, follow it and mention
+  the difference.
+- If the file cannot pass the check, tell the user what is wrong. Do not draw
+  something by hand instead.
+- Passing the check means that the electron bookkeeping is consistent. It does
+  **not** prove that this is the real pathway, and it says nothing about
+  stereochemistry, selectivity or rates. Do not present it as proof.
+- Lone pairs are drawn as lines, and only on atoms whose lone pair starts an
+  arrow. Set `"show_lone_pairs": "all"` only if the user wants every lone pair,
+  and `"lone_pair_style": "dots"` only if the user prefers dots.
+- The scripts work offline once RDKit is installed.
