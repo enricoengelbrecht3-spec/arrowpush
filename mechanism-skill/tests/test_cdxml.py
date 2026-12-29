@@ -109,7 +109,10 @@ def test_atoms_are_where_the_svg_has_them(path):
     nodes = [tuple(map(float, n.get("p").split())) for n in tree_of(path).iter("n")]
     atoms = [(a.x, a.y) for m in scene_of(path).molecules for a in m.atoms]
     assert len(nodes) == len(atoms)
-    assert all(math.dist(p, q) < 0.02 for p, q in zip(nodes, atoms))
+    single = [len(m.atoms) == 1 for m in scene_of(path).molecules for _ in m.atoms]
+    # Lone HO- and H2O are placed by their first letter instead.
+    assert all(alone or math.dist(p, q) < 0.02 for p, q, alone in zip(nodes, atoms, single))
+    assert all(abs(p[1] - q[1]) < 0.02 for p, q in zip(nodes, atoms))
 
 
 @each
@@ -126,10 +129,23 @@ def test_every_visible_charge_is_stored_and_drawn_once(path):
 
 @each
 def test_labels_are_stored_element_first(path):
-    """ChemDraw flips right-aligned labels itself: HO is stored as OH."""
-    for node in tree_of(path).iter("n"):
+    """ChemDraw flips right-aligned labels itself: HO is stored as OH if it has a bond.
+
+    It does not do so for atoms without bonds; there HO- and H2O are written out.
+    """
+    root = tree_of(path)
+    bonded = {b.get(end) for b in root.iter("b") for end in "BE"}
+    for node in root.iter("n"):
         text = "".join(node.itertext()).strip()
-        if text:
+        label = node.find("t")
+        if text and node.get("id") not in bonded:
+            assert label.get("LabelAlignment") == "Left"
+            if node.get("Element") == "8":
+                assert text in ("HO", "H2O")
+                # The atom sits at the first letter, as in files saved by ChemDraw.
+                offset = float(node.get("p").split()[0]) - float(label.get("p").split()[0])
+                assert abs(offset - 3.61) < 0.02
+        elif text:
             symbol = Chem.GetPeriodicTable().GetElementSymbol(int(node.get("Element", 6)))
             count = int(node.get("NumHydrogens"))
             assert text == symbol + ("H" if count else "") + (str(count) if count > 1 else "")

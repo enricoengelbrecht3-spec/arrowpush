@@ -90,15 +90,24 @@ class _Writer:
         fragment = self.draw(page, "fragment")
         nodes = {}
         for atom in molecule.atoms:
+            # ChemDraw ignores right alignment on an atom without bonds and starts the
+            # label at the atom. HO- and H2O are therefore written out, starting at the H.
+            literal = not molecule.bonds and atom.label and atom.label.side == "left"
+            x = atom.x
+            if literal:
+                first = atom.label.runs[0]
+                x = first.x + text_width(first.text, first.size) / 2
             node = self.draw(
-                fragment, "n", p=_xy(atom.x, atom.y),
+                fragment, "n", p=_xy(x, atom.y),
                 Element=atom.element if atom.element != 6 else None,
                 NumHydrogens=atom.hydrogens if atom.label else None,
                 Charge=atom.charge or None,
                 Radical="Doublet" if atom.radical else None,
             )  # fmt: skip
             nodes[atom.map] = node.get("id")
-            if atom.label:
+            if literal:
+                self.literal_label(node, atom.label)
+            elif atom.label:
                 self.atom_label(node, atom.label)
         for bond in molecule.bonds:
             self.draw(
@@ -124,10 +133,17 @@ class _Writer:
                 piece.set("face", str(face))
             piece.text = run.text.replace("\u2212", "-")
 
+    def literal_label(self, node, label):
+        runs = [r for r in label.runs if not _is_charge(r)]
+        text = ET.SubElement(
+            node, "t", p=_xy(runs[0].x, runs[0].y), LabelJustification="Left", LabelAlignment="Left",
+        )  # fmt: skip
+        self.runs(text, runs, FONT)
+
     def atom_label(self, node, label):
         """ChemDraw stores the element first and arranges the hydrogens itself.
 
-        "HO" is the text "OH" with right alignment, and an H below its atom is
+        On bonded atoms "HO" is the text "OH" with right alignment, and an H below its atom is
         plain "NH" aligned "Below"; the position belongs to the first line.
         """
         symbol = label.runs[label.core]
