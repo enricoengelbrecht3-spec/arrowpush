@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="665.54" height="241" viewBox="0 0 499.15 180.75">
+<title>Aldol addition of acetaldehyde</title>
+<rect class="background" width="499.15" height="180.75" fill="#ffffff"/>
+<g stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<g class="molecule step-1">
+</g>
+<g class="molecule step-1">
+<line class="bond" x1="79.03" y1="46.41" x2="91.55" y2="39.18"/>
+<line class="bond" x1="91.55" y1="39.18" x2="91.55" y2="24.78"/>
+<line class="bond" x1="91.55" y1="24.78" x2="98.82" y2="20.58"/>
+<line class="bond" x1="94.23" y1="26.23" x2="100.12" y2="22.83"/>
+</g>
+<g class="molecule step-2">
+<line class="bond" x1="180.31" y1="36.79" x2="184.66" y2="29.25"/>
+<line class="bond" x1="187.51" y1="49.26" x2="180.31" y2="36.79"/>
+<line class="bond" x1="189.76" y1="47.96" x2="183.36" y2="36.87"/>
+</g>
+<g class="molecule step-2">
+<line class="bond" x1="249.24" y1="56.46" x2="236.77" y2="49.26"/>
+<line class="bond" x1="236.77" y1="49.26" x2="236.77" y2="39.66"/>
+<line class="bond" x1="239.37" y1="47.66" x2="239.37" y2="39.66"/>
+</g>
+<g class="molecule step-2">
+<line class="bond" x1="290.45" y1="49.26" x2="294.95" y2="49.26"/>
+</g>
+<g class="molecule step-3">
+<line class="bond" x1="385.72" y1="34.86" x2="378.45" y2="30.66"/>
+<line class="bond" x1="383.04" y1="36.31" x2="377.15" y2="32.91"/>
+<line class="bond" x1="385.72" y1="49.26" x2="385.72" y2="34.86"/>
+<line class="bond" x1="385.72" y1="49.26" x2="398.19" y2="56.46"/>
+<line class="bond" x1="398.19" y1="70.86" x2="398.19" y2="56.46"/>
+<line class="bond" x1="398.19" y1="56.46" x2="405.47" y2="52.26"/>
+</g>
+<g class="molecule step-3">
+<line class="bond" x1="468.94" y1="49.26" x2="464.44" y2="49.26"/>
+</g>
+<g class="molecule step-4">
+<line class="bond" x1="79.09" y1="126.07" x2="74.74" y2="118.53"/>
+<line class="bond" x1="80.54" y1="123.38" x2="76.99" y2="117.23"/>
+<line class="bond" x1="93.49" y1="126.07" x2="79.09" y2="126.07"/>
+<line class="bond" x1="93.49" y1="126.07" x2="100.69" y2="138.54"/>
+<line class="bond" x1="93.49" y1="151.01" x2="100.69" y2="138.54"/>
+<line class="bond" x1="100.69" y1="138.54" x2="109.99" y2="138.54"/>
+<line class="bond" x1="119.44" y1="146.07" x2="117.94" y2="143.48"/>
+</g>
+<g class="molecule step-4">
+</g>
+<g class="reaction-arrow equilibrium step-1">
+<line class="shaft" x1="119.91" y1="48.36" x2="160.91" y2="48.36"/>
+<line class="shaft" x1="120.91" y1="50.16" x2="161.91" y2="50.16"/>
+<path class="head" d="M161.91 48.36 L152.91 46.11 L154.03 48.36 Z" fill="#000000"/>
+<path class="head" d="M119.91 50.16 L128.91 52.41 L127.78 50.16 Z" fill="#000000"/>
+</g>
+<g class="reaction-arrow equilibrium step-2">
+<line class="shaft" x1="315.36" y1="48.36" x2="356.36" y2="48.36"/>
+<line class="shaft" x1="316.36" y1="50.16" x2="357.36" y2="50.16"/>
+<path class="head" d="M357.36 48.36 L348.36 46.11 L349.49 48.36 Z" fill="#000000"/>
+<path class="head" d="M315.36 50.16 L324.36 52.41 L323.24 50.16 Z" fill="#000000"/>
+</g>
+<g class="reaction-arrow equilibrium step-3">
+<line class="shaft" x1="14" y1="131.4" x2="55" y2="131.4"/>
+<line class="shaft" x1="15" y1="133.2" x2="56" y2="133.2"/>
+<path class="head" d="M56 131.4 L47 129.15 L48.12 131.4 Z" fill="#000000"/>
+<path class="head" d="M14 133.2 L23 135.45 L21.88 133.2 Z" fill="#000000"/>
+</g>
+</g>
+<g fill="#000000" font-family="Arial, Helvetica, sans-serif">
+<text class="atom step-1" xml:space="preserve"><tspan x="14" y="52.84" font-size="10">H</tspan><tspan x="21.22" y="52.84" font-size="10">O</tspan><tspan x="32.4" y="48.44" font-size="7.5">−</tspan></text>
+<text class="atom step-1" xml:space="preserve"><tspan x="70.48" y="52.84" font-size="10">H</tspan></text>
+<text class="atom step-1" xml:space="preserve"><tspan x="100.13" y="21.16" font-size="10">O</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="183.62" y="27.9" font-size="10">O</tspan><tspan x="194.8" y="23.5" font-size="7.5">−</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="232.88" y="38.44" font-size="10">O</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="274.24" y="52.84" font-size="10">H</tspan><tspan x="281.46" y="52.84" font-size="10">O</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="296.14" y="52.84" font-size="10">H</tspan></text>
+<text class="atom step-3" xml:space="preserve"><tspan x="369.36" y="31.24" font-size="10">O</tspan></text>
+<text class="atom step-3" xml:space="preserve"><tspan x="406.77" y="52.84" font-size="10">O</tspan><tspan x="417.95" y="48.44" font-size="7.5">−</tspan></text>
+<text class="atom step-3" xml:space="preserve"><tspan x="456.03" y="52.84" font-size="10">H</tspan></text>
+<text class="atom step-3" xml:space="preserve"><tspan x="470.15" y="52.84" font-size="10">O</tspan><tspan x="477.93" y="52.84" font-size="10">H</tspan></text>
+<text class="atom step-4" xml:space="preserve"><tspan x="68" y="117.18" font-size="10">O</tspan></text>
+<text class="atom step-4" xml:space="preserve"><tspan x="111.2" y="142.12" font-size="10">O</tspan></text>
+<text class="atom step-4" xml:space="preserve"><tspan x="118.68" y="154.59" font-size="10">H</tspan></text>
+<text class="atom step-4" xml:space="preserve"><tspan x="149.9" y="135.88" font-size="10">H</tspan><tspan x="157.12" y="135.88" font-size="10">O</tspan><tspan x="165.2" y="131.48" font-size="7.5">−</tspan></text>
+<text class="number step-1" xml:space="preserve" font-weight="bold"><tspan x="86.25" y="84.02" font-size="10">1</tspan></text>
+<text class="plus step-1" xml:space="preserve"><tspan x="49.98" y="53.46" font-size="12">+</tspan></text>
+<text class="condition step-1" xml:space="preserve"><tspan x="129.8" y="43.76" font-size="8">NaOH</tspan></text>
+<text class="condition step-1" xml:space="preserve"><tspan x="133.24" y="60.49" font-size="8">H</tspan><tspan x="139.02" y="62.09" font-size="6">2</tspan><tspan x="142.35" y="60.49" font-size="8">O</tspan></text>
+<text class="number step-2" xml:space="preserve" font-weight="bold"><tspan x="186.15" y="84.02" font-size="10">2</tspan></text>
+<text class="number step-2" xml:space="preserve" font-weight="bold"><tspan x="238.61" y="84.02" font-size="10">1</tspan></text>
+<text class="plus step-2" xml:space="preserve"><tspan x="212.38" y="53.46" font-size="12">+</tspan></text>
+<text class="plus step-2" xml:space="preserve"><tspan x="258.74" y="53.46" font-size="12">+</tspan></text>
+<text class="number step-3" xml:space="preserve" font-weight="bold"><tspan x="392.75" y="84.02" font-size="10">3</tspan></text>
+<text class="plus step-3" xml:space="preserve"><tspan x="435.53" y="53.46" font-size="12">+</tspan></text>
+<text class="number step-4" xml:space="preserve" font-weight="bold"><tspan x="94" y="166.75" font-size="10">4</tspan></text>
+<text class="plus step-4" xml:space="preserve"><tspan x="134.4" y="136.5" font-size="12">+</tspan></text>
+<g class="lone-pair step-1">
+<line x1="30.71" y1="52.06" x2="30.71" y2="46.46" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-1">
+<line x1="22.31" y1="54.66" x2="27.91" y2="54.66" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-1">
+<line x1="27.91" y1="43.86" x2="22.31" y2="43.86" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-2">
+<line x1="181.91" y1="21.52" x2="181.91" y2="27.12" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-2">
+<line x1="193.11" y1="27.12" x2="193.11" y2="21.52" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-2">
+<line x1="190.31" y1="18.92" x2="184.71" y2="18.92" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-3">
+<line x1="416.26" y1="52.06" x2="416.26" y2="46.46" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-3">
+<line x1="413.46" y1="43.86" x2="407.86" y2="43.86" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-3">
+<line x1="407.86" y1="54.66" x2="413.46" y2="54.66" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+</g>
+<g class="curved-arrow step-1" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M32.61 49.26 C46.26,43.49 52.11,43.48 64.81,46.8"/>
+<path class="head" d="M68.87 47.86 L63.93 47.81 L64.81 46.8 L64.53 45.49 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-1" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M84.84 42.01 C82.54,38.03 82.89,33.79 86.17,32.98"/>
+<path class="head" d="M90.25 31.98 L85.87 34.29 L86.17 32.98 L85.3 31.96 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-1" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M96.94 25.71 C99.18,29.61 104.38,29.96 104.82,26.95"/>
+<path class="head" d="M105.42 22.8 L105.92 27.72 L104.82 26.95 L103.54 27.37 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-2" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M180.01 24.32 C175.42,24.32 174.3,29.58 177.46,30.83"/>
+<path class="head" d="M181.36 32.37 L176.46 31.72 L177.46 30.83 L177.34 29.5 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-2" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M186.94 41.27 C200.75,33.3 215.24,42.82 230.62,47.47"/>
+<path class="head" d="M234.64 48.69 L229.7 48.45 L230.62 47.47 L230.4 46.15 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-2" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M240.27 44.46 C243.74,44.46 247.13,39.9 245.12,37.85"/>
+<path class="head" d="M242.17 34.86 L246.39 37.44 L245.12 37.85 L244.68 39.12 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-3" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M418.16 49.26 C431.81,43.49 437.66,43.48 450.36,46.8"/>
+<path class="head" d="M454.43 47.86 L449.48 47.81 L450.36 46.8 L450.08 45.49 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-3" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M466.69 48.36 C466.69,37.97 476.49,33.64 475.86,39.86"/>
+<path class="head" d="M475.44 44.04 L474.73 39.15 L475.86 39.86 L477.12 39.39 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+</svg>

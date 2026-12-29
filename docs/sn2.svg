@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="351.69" height="80" viewBox="0 0 263.77 60">
+<title>SN2 reaction of bromomethane with hydroxide</title>
+<rect class="background" width="263.77" height="60" fill="#ffffff"/>
+<g stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<g class="molecule step-1">
+</g>
+<g class="molecule step-1">
+<line class="bond" x1="90.28" y1="30" x2="93.58" y2="30"/>
+</g>
+<g class="molecule step-2">
+<line class="bond" x1="187.09" y1="30" x2="191.59" y2="30"/>
+</g>
+<g class="molecule step-2">
+</g>
+<g class="reaction-arrow forward step-1">
+<line class="shaft" x1="116.88" y1="30" x2="151.88" y2="30"/>
+<path class="head" d="M158.88 30 L149.88 32.25 L151 30 L149.88 27.75 Z" fill="#000000"/>
+</g>
+</g>
+<g fill="#000000" font-family="Arial, Helvetica, sans-serif">
+<text class="atom step-1" xml:space="preserve"><tspan x="14" y="33.58" font-size="10">H</tspan><tspan x="21.22" y="33.58" font-size="10">O</tspan><tspan x="32.4" y="29.18" font-size="7.5">−</tspan></text>
+<text class="atom step-1" xml:space="preserve"><tspan x="70.48" y="33.58" font-size="10">H</tspan><tspan x="77.7" y="35.58" font-size="7.5">3</tspan><tspan x="81.87" y="33.58" font-size="10">C</tspan></text>
+<text class="atom step-1" xml:space="preserve"><tspan x="94.88" y="33.58" font-size="10">Br</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="170.88" y="33.58" font-size="10">H</tspan><tspan x="178.1" y="33.58" font-size="10">O</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="192.78" y="33.58" font-size="10">C</tspan><tspan x="200" y="33.58" font-size="10">H</tspan><tspan x="207.22" y="35.58" font-size="7.5">3</tspan></text>
+<text class="atom step-2" xml:space="preserve"><tspan x="235.39" y="33.58" font-size="10">Br</tspan><tspan x="245.69" y="29.18" font-size="7.5">−</tspan></text>
+<text class="plus step-1" xml:space="preserve"><tspan x="49.98" y="34.2" font-size="12">+</tspan></text>
+<text class="condition step-1" xml:space="preserve"><tspan x="126.77" y="24.5" font-size="8">NaOH</tspan></text>
+<text class="condition step-1" xml:space="preserve"><tspan x="130.21" y="41.23" font-size="8">H</tspan><tspan x="135.99" y="42.83" font-size="6">2</tspan><tspan x="139.32" y="41.23" font-size="8">O</tspan></text>
+<text class="plus step-2" xml:space="preserve"><tspan x="219.89" y="34.2" font-size="12">+</tspan></text>
+<g class="lone-pair step-1">
+<line x1="30.71" y1="32.8" x2="30.71" y2="27.2" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-1">
+<line x1="22.31" y1="35.4" x2="27.91" y2="35.4" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+<g class="lone-pair step-1">
+<line x1="27.91" y1="24.6" x2="22.31" y2="24.6" stroke="#000000" stroke-width="0.9" stroke-linecap="round"/>
+</g>
+</g>
+<g class="curved-arrow step-1" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M32.61 30 C47.18,23.84 65.69,13.28 77.09,22.3"/>
+<path class="head" d="M80.39 24.91 L75.88 22.87 L77.09 22.3 L77.37 20.99 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+<g class="curved-arrow step-1" stroke="#c0162c" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+<path class="shaft" fill="none" d="M91.93 30.9 C91.93,37.41 97.54,42.06 98.54,39.08"/>
+<path class="head" d="M99.88 35.1 L99.49 40.03 L98.54 39.08 L97.21 39.27 Z" fill="#c0162c" stroke-width="0.3"/>
+</g>
+</svg>
