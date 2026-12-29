@@ -1,4 +1,4 @@
-"""Render every example (or the given JSON files) to out/*.svg and out/*.png."""
+"""Render every example (or the given JSON files) to out/ as SVG, PNG and CDXML."""
 
 import sys
 import time
@@ -20,7 +20,7 @@ out.mkdir(exist_ok=True)
 for path in files:
     target = out / f"{path.stem}.svg"
     start = time.perf_counter()
-    if main(["render", str(path), "-o", str(target)]):
+    if main(["render", str(path), "-o", str(target), "--cdxml", str(target.with_suffix(".cdxml"))]):
         sys.exit(1)
     png = resvg_py.svg_to_bytes(svg_path=str(target), zoom=3, background="#ffffff")
     target.with_suffix(".png").write_bytes(bytes(png))

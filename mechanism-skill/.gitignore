@@ -4,3 +4,4 @@ __pycache__/
 dist/
 out/
 *.pyc
+/example_cdxml.cdxml

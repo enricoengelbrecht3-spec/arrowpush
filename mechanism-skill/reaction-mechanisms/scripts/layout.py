@@ -49,7 +49,7 @@ class Run:
     x: float
     y: float
     size: float
-    style: str = "normal"  # normal | sub | sup | charge (free-standing, above or below)
+    style: str = "normal"  # normal | sub | sup | charge (sup that stands apart from the label)
 
 
 @dataclass
@@ -584,10 +584,11 @@ def _atom_label(species, m, side, sign, bare=False):
         w = text_width(text, SMALL)
         # Leave room for a lone pair line between the symbol and its charge.
         room = 3.4 if m in species.paired and species.pair_gap == PAIR_LINE else 0.3
+        apart = "charge" if room > 1 and not (h and side == sign) else "sup"
         if sign == "right":
-            after.append(Run(text, right + (0.3 if h and side == "right" else room), base - 4.4, SMALL, "sup"))
+            after.append(Run(text, right + (0.3 if h and side == "right" else room), base - 4.4, SMALL, apart))
         elif sign == "left":
-            before.insert(0, Run(text, left - w - (0.3 if h and side == "left" else room), base - 4.4, SMALL, "sup"))
+            before.insert(0, Run(text, left - w - (0.3 if h and side == "left" else room), base - 4.4, SMALL, apart))
         else:
             low = 0.29 if charge < 0 else 0.1  # ink of the sign above its baseline
             top = y - CAP * FONT / 2 - 1.5 + low * SMALL

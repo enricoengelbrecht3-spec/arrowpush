@@ -1,7 +1,7 @@
 """Check and draw reaction mechanisms.
 
 python mechanism.py check  in.json
-python mechanism.py render in.json -o out.svg
+python mechanism.py render in.json -o out.svg [--cdxml out.cdxml]
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ def main(argv=None):
     sub = commands.add_parser("render", help="validate, then draw")
     sub.add_argument("input")
     sub.add_argument("-o", "--output", required=True, metavar="OUT.svg")
+    sub.add_argument("--cdxml", metavar="OUT.cdxml", help="also write an editable ChemDraw file")
     sub.add_argument("--transparent", action="store_true", help="no white background")
     sub.add_argument("--mono", action="store_true", help="draw curved arrows in black")
     args = parser.parse_args(argv)
@@ -62,14 +63,20 @@ def main(argv=None):
     from layout import layout
     from to_svg import to_svg
 
-    svg = to_svg(layout(mechanism), args.transparent, args.mono)
-    try:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(svg)
-    except OSError as exc:
-        print(f"ERROR    Cannot write {args.output}: {exc.strerror}", file=sys.stderr)
-        return 1
-    print(f"Wrote {args.output}")
+    scene = layout(mechanism)
+    files = {args.output: to_svg(scene, args.transparent, args.mono)}
+    if args.cdxml:
+        from to_cdxml import to_cdxml
+
+        files[args.cdxml] = to_cdxml(scene, args.mono)
+    for path, text in files.items():
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        except OSError as exc:
+            print(f"ERROR    Cannot write {path}: {exc.strerror}", file=sys.stderr)
+            return 1
+        print(f"Wrote {path}")
     return 0
 
 

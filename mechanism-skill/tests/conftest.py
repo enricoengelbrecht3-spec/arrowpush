@@ -1,13 +1,23 @@
 import copy
 import json
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
+
+from layout import layout
+from model import load
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = sorted((ROOT / "reaction-mechanisms" / "examples").glob("*.json"))
 RADICAL = ROOT / "tests" / "radical_addition.json"
 MECHANISMS = EXAMPLES + [RADICAL]
+
+
+@lru_cache
+def scene_of(path):
+    """Layout is the slow part, so all test files share the result."""
+    return layout(load(path))
 
 
 def read(name):

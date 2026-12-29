@@ -7,7 +7,7 @@ import pytest
 from rdkit import Chem
 
 import mechanism as cli
-from conftest import MECHANISMS, RADICAL
+from conftest import MECHANISMS, RADICAL, scene_of
 from layout import _samples, layout, style_formula, style_name
 from model import from_dict, load, parse_species
 from to_svg import ACCENT, to_svg
@@ -16,11 +16,6 @@ import numpy as np
 
 SVG = "{http://www.w3.org/2000/svg}"
 each = pytest.mark.parametrize("path", MECHANISMS, ids=lambda p: p.stem)
-
-
-@lru_cache
-def scene_of(path):
-    return layout(load(path))
 
 
 @lru_cache
