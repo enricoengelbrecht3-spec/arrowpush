@@ -30,6 +30,10 @@ def _xy(*values):
     return " ".join(_n(v) for v in values)
 
 
+def _is_charge(run):
+    return run.style in ("sup", "charge")
+
+
 class _Writer:
     def __init__(self, scene, mono):
         self.scene = scene
@@ -101,11 +105,12 @@ class _Writer:
                 fragment, "b", B=nodes[bond.begin], E=nodes[bond.end],
                 Order=bond.order if bond.order > 1 else None,
                 Display=DISPLAY.get(bond.stereo),
-                DoublePosition=bond.placement.capitalize() if bond.order == 2 else None,
+                # ChemDraw puts ring double bonds inside by itself if nothing is stated.
+                DoublePosition="Center" if bond.order == 2 and bond.placement == "center" else None,
             )  # fmt: skip
         for atom in molecule.atoms:
             for run, box in zip(atom.label.runs, atom.label.boxes) if atom.label else ():
-                if run.style == "charge":
+                if _is_charge(run):
                     self.charge(fragment, run, box, nodes[atom.map])
         for dots in self.scene.dots:
             if dots.step == molecule.step and dots.atom in nodes:
@@ -117,31 +122,32 @@ class _Writer:
             piece = ET.SubElement(parent, "s", font="3", size=_n(size), color=BLACK)
             if face:
                 piece.set("face", str(face))
-            piece.text = run.text.replace("\u2212", "-")  # as ChemDraw writes charges
+            piece.text = run.text.replace("\u2212", "-")
 
     def atom_label(self, node, label):
-        runs = [r for r in label.runs if r.style != "charge"]
+        """ChemDraw stores the element first and arranges the hydrogens itself.
+
+        "HO" is the text "OH" with right alignment, and an H below its atom is
+        plain "NH" aligned "Below"; the position belongs to the first line.
+        """
         symbol = label.runs[label.core]
-        if label.side in ("up", "down"):
-            hydrogens = [r for r in runs if r.y > symbol.y + 5 or r.y < symbol.y - 5]
-            rest = [r for r in runs if r not in hydrogens]
-            lines = [hydrogens, rest] if label.side == "up" else [rest, hydrogens]
-            text = ET.SubElement(
-                node, "t", p=_xy(symbol.x, min(r.y for r in runs if r.style == "normal")),
-                LabelJustification="Left", LineHeight="8.8",
-                LabelAlignment="Above" if label.side == "up" else "Below",
-            )  # fmt: skip
-            self.runs(text, lines[0], FONT)
-            text[-1].text += "\n"
-            self.runs(text, lines[1], FONT)
-            return
-        side = "Right" if label.side == "left" else "Left"
-        x = runs[0].x if side == "Left" else runs[-1].x + text_width(runs[-1].text, runs[-1].size)
-        text = ET.SubElement(
-            node, "t", p=_xy(x, symbol.y), LabelJustification=side, LabelAlignment=side,
-            Justification="Right" if side == "Right" else "Left",
+        hydrogens = "".join(
+            r.text for i, r in enumerate(label.runs)
+            if i != label.core and not _is_charge(r)
         )  # fmt: skip
-        self.runs(text, runs, FONT)
+        x, y = symbol.x, symbol.y
+        side = label.side if hydrogens else "right"
+        if side == "left":
+            x += text_width(symbol.text, symbol.size)
+        elif side == "up":
+            y = next(r.y for r in label.runs if r.text == "H" and r is not symbol)
+        justify = "Right" if side == "left" else "Left"
+        align = {"left": "Right", "right": "Left", "up": "Above", "down": "Below"}[side]
+        text = ET.SubElement(
+            node, "t", p=_xy(x, y), LabelJustification=justify, Justification=justify, LabelAlignment=align
+        )
+        piece = ET.SubElement(text, "s", font="3", size=_n(FONT), color=BLACK, face="96")
+        piece.text = symbol.text + hydrogens
 
     def symbol(self, parent, kind, x, y):
         return self.draw(
@@ -149,11 +155,10 @@ class _Writer:
         )
 
     def charge(self, fragment, run, box, node):
-        """A charge that stands apart from its label. It is also stored on the atom."""
+        """Charges are ChemDraw symbols linked to the atom, which stores the value."""
         if len(run.text) > 1:  # "2+": there is no symbol for multiple charges
             text = self.draw(fragment, "t", p=_xy(run.x, run.y), InterpretChemically="no")
-            run_size = run.size
-            piece = ET.SubElement(text, "s", font="3", size=_n(run_size), color=BLACK)
+            piece = ET.SubElement(text, "s", font="3", size=_n(run.size), color=BLACK)
             piece.text = run.text.replace("\u2212", "-")
             return
         kind = "Plus" if run.text == "+" else "Minus"
@@ -161,16 +166,10 @@ class _Writer:
         ET.SubElement(graphic, "represent", attribute="Charge", object=node)
 
     def electrons(self, fragment, dots, node):
-        if dots.line:
-            (x1, y1), (x2, y2) = dots.points
-            self.draw(
-                fragment, "graphic", BoundingBox=_xy(x1, y1, x2, y2), GraphicType="Line", LineType="Solid"
-            )
-            return
-        for x, y in dots.points:
-            graphic = self.symbol(fragment, "Electron", x, y)
-            if len(dots.points) == 1:
-                ET.SubElement(graphic, "represent", attribute="Radical", object=node)
+        if len(dots.points) == 2:
+            return  # lone pairs are left out of ChemDraw files on purpose
+        graphic = self.symbol(fragment, "Electron", *dots.points[0])
+        ET.SubElement(graphic, "represent", attribute="Radical", object=node)
 
     # --- everything else
 

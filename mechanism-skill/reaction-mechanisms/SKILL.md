@@ -66,5 +66,6 @@ working or output folder, not in here.
   stereochemistry, selectivity or rates. Do not present it as proof.
 - Lone pairs are drawn as lines, and only on atoms whose lone pair starts an
   arrow. Set `"show_lone_pairs": "all"` only if the user wants every lone pair,
-  and `"lone_pair_style": "dots"` only if the user prefers dots.
+  and `"lone_pair_style": "dots"` only if the user prefers dots. ChemDraw files leave lone
+  pairs out.
 - The scripts work offline once RDKit is installed.

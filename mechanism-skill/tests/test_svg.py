@@ -121,8 +121,25 @@ def test_every_charge_is_drawn(path):
 def test_long_mechanisms_break_into_rows():
     path = next(p for p in MECHANISMS if p.stem == "fischer")
     scene = scene_of(path)
-    assert scene.width < 760
+    assert scene.width <= 540
     assert len({round(a.start[1]) for a in scene.arrows}) > 1
+
+
+@each
+def test_plus_signs_are_level_with_the_reaction_arrow(path):
+    scene = scene_of(path)
+    levels = [a.start[1] for a in scene.arrows]
+    for plus in (t for t in scene.texts if t.kind == "plus"):
+        assert min(abs(plus.runs[0].y - 0.35 * 12 - y) for y in levels) < 0.01
+
+
+@each
+def test_minus_signs_do_not_look_like_lone_pairs(path):
+    for molecule in scene_of(path).molecules:
+        for atom in molecule.atoms:
+            if atom.charge < 0:
+                (box,) = [b for r, b in zip(atom.label.runs, atom.label.boxes) if "\u2212" in r.text]
+                assert abs((box[0] + box[2]) / 2 - atom.x) > 3
 
 
 def test_fishhooks_have_half_heads():

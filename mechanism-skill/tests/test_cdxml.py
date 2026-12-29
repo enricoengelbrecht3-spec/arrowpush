@@ -118,8 +118,27 @@ def test_every_visible_charge_is_stored_and_drawn_once(path):
     symbols = Counter(r.get("object") for r in root.iter("represent") if r.get("attribute") == "Charge")
     for node in root.iter("n"):
         text = "".join(node.itertext())
-        in_label = "+" in text or "-" in text
-        assert in_label + symbols[node.get("id")] == bool(node.get("Charge"))
+        assert "+" not in text and "-" not in text
+        assert symbols[node.get("id")] == bool(node.get("Charge"))
+    kinds = {g.get("SymbolType") for g in root.iter("graphic")}
+    assert kinds <= {"Plus", "Minus", "Electron"}  # and no lone pairs
+
+
+@each
+def test_labels_are_stored_element_first(path):
+    """ChemDraw flips right-aligned labels itself: HO is stored as OH."""
+    for node in tree_of(path).iter("n"):
+        text = "".join(node.itertext()).strip()
+        if text:
+            symbol = Chem.GetPeriodicTable().GetElementSymbol(int(node.get("Element", 6)))
+            count = int(node.get("NumHydrogens"))
+            assert text == symbol + ("H" if count else "") + (str(count) if count > 1 else "")
+
+
+@each
+def test_fits_on_one_page(path):
+    page = tree_of(path).find("page")
+    assert (page.get("WidthPages"), page.get("HeightPages")) == ("1", "1")
 
 
 def test_radical_symbol():

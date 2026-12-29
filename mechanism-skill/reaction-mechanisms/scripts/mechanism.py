@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 
 try:
     import rdkit  # noqa: F401
@@ -68,7 +69,9 @@ def main(argv=None):
     if args.cdxml:
         from to_cdxml import to_cdxml
 
-        files[args.cdxml] = to_cdxml(scene, args.mono)
+        # Lone pairs are not drawn there, so the arrows start closer to their atoms.
+        bare = layout(replace(mechanism, lone_pair_style="none"))
+        files[args.cdxml] = to_cdxml(bare, args.mono)
     for path, text in files.items():
         try:
             with open(path, "w", encoding="utf-8", newline="\n") as handle:

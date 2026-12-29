@@ -29,7 +29,7 @@ A mechanism is one JSON object.
 | `steps` | Required list of steps, in order. |
 | `title` | Optional heading. |
 | `show_lone_pairs` | `"arrows"` (default): on atoms where an arrow starts at a lone pair. `"all"`: everywhere. |
-| `lone_pair_style` | `"lines"` (default) or `"dots"`. |
+| `lone_pair_style` | `"lines"` (default), `"dots"` or `"none"`. ChemDraw files never contain lone pairs. |
 
 ## Step
 

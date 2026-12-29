@@ -9,7 +9,7 @@ from rdkit import Chem, rdBase
 
 STEP_TYPES = ("forward", "equilibrium", "resonance")
 LONE_PAIR_OPTIONS = ("arrows", "all")
-LONE_PAIR_STYLES = ("lines", "dots")
+LONE_PAIR_STYLES = ("lines", "dots", "none")
 SOURCE_KINDS = {"lone_pair": 1, "bond": 2, "radical": 1}
 TARGET_KINDS = {"atom": 1, "bond": 2, "new_bond": 2}
 
