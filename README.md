@@ -8,8 +8,11 @@ bookkeeping has been checked.
 
 - **Checked:** the arrows are applied to the starting materials, and the result must
   match the stated products. A missing arrow or a wrong charge is an error.
-- **SVG:** always created, with red electron arrows and lone pairs.
+- **SVG:** always created, in the style of ChemDraw.
 - **ChemDraw:** on request also a `.cdxml` file with editable structures, not a picture.
+- **Clear layout:** the main molecule stays on the line. Reagents enter above the reaction
+  arrow, with the conditions below them, and what leaves is under the arrow. Simple
+  one-step reactions are drawn on one line.
 - **Many kinds of steps:** ionic and radical mechanisms, equilibria, resonance structures,
   aromatic rings and stereo bonds.
 
@@ -59,9 +62,8 @@ You can also ask for:
 | A title above the drawing | off |
 | Step names above the reaction arrows | off |
 | Compound numbers below the structures | off |
-| All lone pairs | only on atoms where a lone pair starts an arrow |
-| Lone pairs as dots | lines |
-| Black electron arrows in the SVG | red |
+| Lone pairs in the SVG, as lines or dots, all or only where an arrow starts | off |
+| Red electron arrows in the SVG | black |
 | Transparent background in the SVG | white |
 
 ## How it works
@@ -95,7 +97,7 @@ uv run python reaction-mechanisms/scripts/mechanism.py render in.json -o out.svg
 | `-o OUT.svg` | Output file, required |
 | `--cdxml OUT.cdxml` | Also write a ChemDraw file |
 | `--transparent` | No white background in the SVG |
-| `--mono` | Black electron arrows in the SVG |
+| `--red` | Red electron arrows in the SVG |
 
 `render` always runs the check first. The exit code is 0 on success and 1 if the
 mechanism is wrong or a file cannot be written.
@@ -123,6 +125,8 @@ This is the S<sub>N</sub>2 reaction of bromomethane with hydroxide:
 ```
 
 ![SN2 reaction of bromomethane with hydroxide](docs/sn2.svg)
+
+The condition `NaOH` is not drawn, because hydroxide already stands above the arrow.
 
 Molecules are SMILES in which every atom has a number, and the arrows refer to these
 numbers. Without the second arrow, the check reports:
@@ -154,21 +158,18 @@ The files are in
 
 ## ChemDraw files
 
-Atoms, bonds, charges, arrows and text can all be edited in ChemDraw. The style differs
-from the SVG on purpose:
-
-| | ChemDraw | SVG |
-|---|---|---|
-| Electron arrows | black | red |
-| Charges | circled | plain |
-| Lone pairs | never drawn | drawn where an arrow starts |
+Atoms, bonds, charges, arrows and text can all be edited in ChemDraw. The SVG looks the
+same: black electron arrows and circled charges. Lone pairs are only possible in the SVG.
+Condensed labels such as EtO contain their atoms in the file.
 
 Bond length, line width and font follow the ACS 1996 style. The format was worked out
 with files from ChemDraw 25; other versions have not been tried.
 
 ## Current limits
 
-- Abbreviated groups such as Ph, brackets, dashed partial bonds and metal complexes are
+- Small molecules at the reaction arrow are condensed (EtOH, Ph<sub>3</sub>P=O), but groups such
+  as Ph on the main molecule are always drawn out.
+- Brackets, dashed partial bonds and metal complexes are
   not supported yet.
 - There is no import of ChemDraw files and no prediction of reactions.
 
@@ -188,6 +189,7 @@ arrowpush/
     │       ├── model.py          loads the JSON, reports format errors
     │       ├── validate.py       electron bookkeeping
     │       ├── layout.py         all positions
+    │       ├── condense.py       condensed formulas at the reaction arrow
     │       ├── to_svg.py         SVG writer
     │       └── to_cdxml.py       ChemDraw writer
     ├── tests/
@@ -203,9 +205,8 @@ uv run python tools/preview.py       # draw all examples into out/
 uv run python tools/build_skill.py   # write dist/reaction-mechanisms.zip
 ```
 
-`preview.py` writes an SVG, a PNG and a CDXML file for each example. The extra
-`NAME.chemdraw.png` is only an approximation of the ChemDraw file, so check important
-changes in ChemDraw itself.
+`preview.py` writes an SVG, a PNG and a CDXML file for each example. Check important changes
+in ChemDraw itself.
 
 Tests cannot judge how a drawing looks. After changing the layout, look at the examples.
 To update the images in `docs/`, render the examples again with `-o ../docs/NAME.svg`.

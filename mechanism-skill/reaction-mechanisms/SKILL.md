@@ -46,11 +46,11 @@ working or output folder, not in here.
    they mark things the check cannot prove.
 5. **Render.** `python scripts/mechanism.py render mechanism.json -o mechanism.svg`
    Add `--cdxml mechanism.cdxml` only if the user asked for a ChemDraw file.
-   Other options: `--transparent` (no background), `--mono` (black arrows).
+   Other options: `--transparent` (no background), `--red` (red electron arrows).
 6. **Look at the picture** before showing it. Convert the SVG to PNG if you cannot
    view SVG. Check for overlaps and for arrows that seem to start or end at the
-   wrong place. If something is unclear, change the order of the molecules in
-   `reactants` so that reacting partners are neighbours, or split a crowded step.
+   wrong place. If the wrong molecule is on the line, check that the main product is
+   the first product of the last step. If a step is crowded, split it.
 7. **Give the user the SVG** with a short explanation of each step, in the user's
    language. Write `title`, `label` and `conditions` in that language as well.
    The drawing shows no title and no step names, so name the steps in your text.
@@ -65,14 +65,18 @@ working or output folder, not in here.
 - Passing the check means that the electron bookkeeping is consistent. It does
   **not** prove that this is the real pathway, and it says nothing about
   stereochemistry, selectivity or rates. Do not present it as proof.
-- Lone pairs are drawn as lines, and only on atoms whose lone pair starts an
-  arrow. Set `"show_lone_pairs": "all"` only if the user wants every lone pair,
-  and `"lone_pair_style": "dots"` only if the user prefers dots. ChemDraw files leave lone
-  pairs out.
+- The main molecule stays on the line. Everything that enters is drawn above the reaction
+  arrow, everything that leaves below it, small molecules as condensed formulas (EtO⁻, EtOH).
+  The scripts do this by themselves; write every molecule into `reactants` and `products`.
+- If the first steps only make a reagent (NO2⁺ for the nitration), set `"new_part": true` on the
+  step where the actual substrate comes in.
+- List the main product **first** in the last step (of each part). It decides which molecule is on the line.
+- Lone pairs are not drawn. If the user wants them, set `"lone_pair_style": "lines"` (or
+  `"dots"`) for those that start an arrow, and also `"show_lone_pairs": "all"` for every one.
 - Always fill in `title` and `label`, but they are only drawn with `"show_title": true` or
   `"show_step_names": true`. Set these if the user asks for them.
 - Add compound numbers (`compounds`) if the user wants them or if your explanation has to
   refer to several intermediates.
-- SVG has red curved arrows and plain charges. ChemDraw files have black arrows and circled
-  charges. This is intended.
+- SVG and ChemDraw files look the same: black arrows and circled charges. Use `--red` only if
+  the user wants coloured arrows. ChemDraw files never contain lone pairs.
 - The scripts work offline once RDKit is installed.

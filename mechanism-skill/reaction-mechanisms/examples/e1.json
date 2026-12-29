@@ -29,7 +29,7 @@
         "[CH3:1][C+:2]([CH3:3])[CH3:4]",
         "[OH2:5]"
       ],
-      "conditions": {"above": "heat"}
+      "conditions": {"above": "ΔT"}
     },
     {
       "label": "Deprotonation",

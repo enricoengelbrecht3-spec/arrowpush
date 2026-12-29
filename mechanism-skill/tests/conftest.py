@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from layout import layout, layout_for_chemdraw
+from layout import layout
 from model import load
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,11 +18,6 @@ MECHANISMS = EXAMPLES + [RADICAL]
 def scene_of(path):
     """Layout is the slow part, so all test files share the result."""
     return layout(load(path))
-
-
-@lru_cache
-def chemdraw_scene_of(path):
-    return layout_for_chemdraw(load(path))
 
 
 def read(name):

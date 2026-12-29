@@ -8,7 +8,7 @@ import pytest
 from rdkit import Chem
 
 import mechanism as cli
-from conftest import MECHANISMS, RADICAL, chemdraw_scene_of as scene_of
+from conftest import MECHANISMS, RADICAL, scene_of
 from layout import LINE
 from layout import layout_for_chemdraw as layout
 from model import from_dict, load
@@ -31,14 +31,14 @@ def drawn(molecule):
     """SMILES of a scene molecule, without map numbers."""
     mol = Chem.RWMol()
     index = {}
-    for a in molecule.atoms:
+    for a in [x for a in molecule.atoms for x in (a, *a.hidden)]:
         atom = Chem.Atom(a.element)
         atom.SetFormalCharge(a.charge)
         atom.SetNumExplicitHs(a.hydrogens)
         atom.SetNoImplicit(True)
         atom.SetNumRadicalElectrons(a.radical)
         index[a.map] = mol.AddAtom(atom)
-    for b in molecule.bonds:
+    for b in molecule.bonds + [b for a in molecule.atoms for b in a.hidden_bonds]:
         kind = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}[b.order]
         mol.AddBond(index[b.begin], index[b.end], kind)
     return normal(mol)
@@ -58,7 +58,21 @@ def normal(mol):
 def read_back(text):
     params = Chem.CDXMLParserParams()
     params.removeHs = False
-    return [normal(m) for m in Chem.MolsFromCDXML(text, params)]
+    found = []
+    for mol in Chem.MolsFromCDXML(text, params):
+        # RDKit adds a loose dummy atom for a condensed label without bonds such as EtO-.
+        mol = Chem.RWMol(mol)
+        for atom in reversed(list(mol.GetAtoms())):
+            if atom.GetAtomicNum() == 0 and atom.GetDegree() == 0:
+                mol.RemoveAtom(atom.GetIdx())
+        found.append(normal(mol))
+    return found
+
+
+def outer_nodes(root):
+    """Atoms and condensed labels, without the atoms inside the labels."""
+    inside = {n for outer in root.iter("n") for n in outer.iter("n") if n is not outer}
+    return [n for n in root.iter("n") if n not in inside]
 
 
 @each
@@ -113,7 +127,7 @@ def test_reaction_arrows(path):
 
 @each
 def test_atoms_are_where_the_svg_has_them(path):
-    nodes = [tuple(map(float, n.get("p").split())) for n in tree_of(path).iter("n")]
+    nodes = [tuple(map(float, n.get("p").split())) for n in outer_nodes(tree_of(path))]
     atoms = [(a.x, a.y) for m in scene_of(path).molecules for a in m.atoms]
     assert len(nodes) == len(atoms)
     single = [len(m.atoms) == 1 for m in scene_of(path).molecules for _ in m.atoms]
@@ -128,6 +142,8 @@ def test_every_visible_charge_is_stored_and_drawn_once(path):
     symbols = Counter(r.get("object") for r in root.iter("represent") if r.get("attribute") == "Charge")
     for node in root.iter("n"):
         text = "".join(node.itertext())
+        if node.get("NodeType"):
+            continue  # its charge is stored at an atom inside
         assert "+" not in text and "-" not in text
         assert symbols[node.get("id")] == bool(node.get("Charge"))
     kinds = {g.get("SymbolType") for g in root.iter("graphic")}
@@ -142,13 +158,15 @@ def test_labels_are_stored_element_first(path):
     """
     root = tree_of(path)
     bonded = {b.get(end) for b in root.iter("b") for end in "BE"}
-    for node in root.iter("n"):
+    for node in outer_nodes(root):
+        if node.get("NodeType"):
+            continue  # condensed labels are written out
         text = "".join(node.itertext()).strip()
         label = node.find("t")
         if text and node.get("id") not in bonded:
             assert label.get("LabelAlignment") == "Left"
             if node.get("Element") == "8":
-                assert text in ("HO", "H2O")
+                assert text in ("HO", "H2O", "H3O")
                 # The atom sits at the first letter, as in files saved by ChemDraw.
                 offset = float(node.get("p").split()[0]) - float(label.get("p").split()[0])
                 assert abs(offset - 3.61) < 0.02
@@ -242,7 +260,7 @@ def test_circled_charges_touch_nothing(path):
 def test_compound_numbers():
     path = next(p for p in MECHANISMS if p.stem == "aldol")
     texts = ["".join(t.itertext()) for t in tree_of(path).find("page").findall("t")]
-    assert [t for t in texts if t.isdigit()] == ["1", "2", "1", "3", "4"]
+    assert sorted(t for t in texts if t.isdigit()) == ["1", "1", "2", "3", "4"]
 
 
 @each
@@ -270,3 +288,24 @@ def test_arrow_tips_stay_outside_labels(path):
     for arrow in scene.curved:
         x, y = arrow.points[3]
         assert not any(b[0] < x < b[2] and b[1] < y < b[3] for b in boxes), (arrow.step, arrow.number)
+
+
+@pytest.mark.parametrize("base, label", [
+    ("[CH3:1][CH2:2][O-:3]", "EtO"),
+    ("[CH3:1][CH2:2][N:3]([CH2:4][CH3:5])[CH2:6][CH3:7]", "Et3N"),
+    ("[O-:3][S:4](=[O:5])(=[O:6])[OH:7]", "OSO3H"),
+])  # fmt: skip
+def test_condensed_labels_contain_their_atoms(base, label):
+    charge = "+" if "-:3" not in base else ""
+    product = base.replace("[O-:3]", "[O:3]([H:9])").replace("[N:3]", f"[N{charge}:3]([H:9])")
+    data = {"steps": [{
+        "reactants": ["[CH3:10][O+:11]([H:9])[CH3:12]", base],
+        "arrows": [{"from": {"lone_pair": 3}, "to": {"new_bond": [3, 9]}},
+                   {"from": {"bond": [9, 11]}, "to": {"atom": 11}}],
+        "products": ["[CH3:10][O:11][CH3:12]", product],
+    }]}  # fmt: skip
+    scene = layout(from_dict(data))
+    text = to_cdxml(scene)
+    assert Counter(read_back(text)) == Counter(drawn(m) for m in scene.molecules)
+    nodes = [n for n in ET.fromstring(text.encode()).iter("n") if n.get("NodeType") == "Fragment"]
+    assert label in ["".join(n.find("t").itertext()) for n in nodes]

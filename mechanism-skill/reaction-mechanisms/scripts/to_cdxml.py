@@ -72,8 +72,8 @@ class _Writer:
             root, "page", BoundingBox=_xy(0, 0, wide * PAGE[0], high * PAGE[1]),
             WidthPages=wide, HeightPages=high,
         )  # fmt: skip
-        for molecule in scene.molecules:
-            self.molecule(page, molecule)
+        for index, molecule in enumerate(scene.molecules):
+            self.molecule(page, molecule, index)
         for label in scene.texts:
             self.caption(page, label)
         for arrow in scene.arrows:
@@ -84,9 +84,9 @@ class _Writer:
 
     # --- molecules
 
-    def molecule(self, page, molecule):
+    def molecule(self, page, molecule, index):
         fragment = self.draw(page, "fragment")
-        nodes = {}
+        nodes, charged = {}, {}
         for atom in molecule.atoms:
             # ChemDraw ignores right alignment on an atom without bonds and starts the
             # label at the atom. HO- and H2O are therefore written out, starting at the H.
@@ -95,6 +95,11 @@ class _Writer:
             if literal:
                 first = atom.label.runs[0]
                 x = first.x + text_width(first.text, first.size) / 2
+            if atom.hidden:
+                bonded = any(atom.map in (b.begin, b.end) for b in molecule.bonds)
+                node, charged[atom.map] = self.condensed(fragment, atom, bonded)
+                nodes[atom.map] = node.get("id")
+                continue
             node = self.draw(
                 fragment, "n", p=_xy(x, atom.y),
                 Element=atom.element if atom.element != 6 else None,
@@ -118,10 +123,45 @@ class _Writer:
         for atom in molecule.atoms:
             for run, box in zip(atom.label.runs, atom.label.boxes) if atom.label else ():
                 if _is_charge(run):
-                    self.charge(fragment, run, box, nodes[atom.map])
+                    self.charge(fragment, run, box, charged.get(atom.map, nodes[atom.map]))
         for dots in self.scene.dots:
-            if dots.step == molecule.step and dots.atom in nodes:
+            if dots.molecule == index:
                 self.electrons(fragment, dots, nodes[dots.atom])
+
+    def condensed(self, fragment, atom, bonded):
+        """A label such as EtO that stands for several atoms, with these atoms inside.
+
+        Returns the node and the id of the inner atom that has the charge.
+        """
+        runs = [r for r in atom.label.runs if not _is_charge(r)]
+        symbol = atom.label.runs[atom.label.core]
+        x = atom.x if bonded else runs[0].x + text_width(runs[0].text[:1], runs[0].size) / 2
+        node = self.draw(fragment, "n", p=_xy(x, atom.y), NodeType="Fragment")
+        inside = self.add(node, "fragment")
+        ids, charge = {}, None
+        for a in (atom, *atom.hidden):
+            ids[a.map] = self.add(
+                inside, "n", p=_xy(a.x, a.y), Element=a.element if a.element != 6 else None,
+                NumHydrogens=a.hydrogens, Charge=a.charge or None,
+            ).get("id")  # fmt: skip
+            if a is atom or a.charge and not atom.charge:
+                charge = ids[a.map]
+        for bond in atom.hidden_bonds:
+            self.add(
+                inside, "b", B=ids[bond.begin], E=ids[bond.end], Order=bond.order if bond.order > 1 else None
+            )
+        if bonded:
+            outside = self.add(inside, "n", p=_xy(a.x, a.y), NodeType="ExternalConnectionPoint")
+            self.add(inside, "b", B=ids[atom.map], E=outside.get("id"))
+        if bonded and symbol is not runs[0]:  # right-aligned: Et3N before a bond to the right
+            text = ET.SubElement(
+                node, "t", p=_xy(symbol.x + text_width(symbol.text, symbol.size), symbol.y),
+                LabelJustification="Right", Justification="Right", LabelAlignment="Right",
+            )  # fmt: skip
+            self.runs(text, [symbol, *(r for r in runs if r is not symbol)], FONT)
+        else:
+            self.literal_label(node, atom.label)
+        return node, charge
 
     def runs(self, parent, runs, size, bold=False):
         for run in runs:
@@ -194,7 +234,7 @@ class _Writer:
             page, "t", p=_xy(label.runs[0].x, label.runs[0].y), InterpretChemically="no",
             Justification="Left",
         )  # fmt: skip
-        sizes = {"plus": 12, "title": 12, "number": FONT}
+        sizes = {"plus": 12, "minus": 12, "title": 12, "number": FONT}
         self.runs(text, label.runs, sizes.get(label.kind, TEXT), label.bold)
 
     def head_sizes(self, head):

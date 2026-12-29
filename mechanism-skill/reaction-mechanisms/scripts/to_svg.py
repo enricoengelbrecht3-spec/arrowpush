@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from xml.sax.saxutils import escape
 
-from layout import DOT, LINE, PAIR_WIDTH
+from layout import CIRCLE, DOT, LINE, PAIR_WIDTH
 
 ACCENT = "#c0162c"
 FONT_FAMILY = "Arial, Helvetica, sans-serif"
@@ -33,12 +33,25 @@ def _text(label, css):
     spans = "".join(
         f'<tspan x="{_n(r.x)}" y="{_n(r.y)}" font-size="{_n(r.size)}">{escape(r.text)}</tspan>'
         for r in label.runs
+        if r.style != "circle"
     )
     return f'<text class="{css}" xml:space="preserve"{weight}>{spans}</text>'
 
 
-def to_svg(scene, transparent=False, mono=False):
-    accent = "#000000" if mono else ACCENT
+def _circled(run):
+    """A charge as the circled symbol of ChemDraw."""
+    x, y, arm = run.x + CIRCLE, run.y, 2.0
+    cross = f"M{_n(x - arm)} {_n(y)}h{_n(2 * arm)}"
+    if run.text == "+":
+        cross += f"M{_n(x)} {_n(y - arm)}v{_n(2 * arm)}"
+    return (
+        f'<g class="charge" fill="none" stroke="#000000" stroke-width="{LINE}">'
+        f'<circle cx="{_n(x)}" cy="{_n(y)}" r="3.75"/><path d="{cross}"/></g>'
+    )
+
+
+def to_svg(scene, transparent=False, red=False):
+    accent = ACCENT if red else "#000000"
     w, h = _n(scene.width), _n(scene.height)
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -70,6 +83,7 @@ def to_svg(scene, transparent=False, mono=False):
         for atom in molecule.atoms:
             if atom.label:
                 out.append(_text(atom.label, f"atom step-{molecule.step}"))
+                out += [_circled(run) for run in atom.label.runs if run.style == "circle"]
     for label in scene.texts:
         out.append(_text(label, f"{label.kind} step-{label.step}" if label.step else label.kind))
     for dots in scene.dots:

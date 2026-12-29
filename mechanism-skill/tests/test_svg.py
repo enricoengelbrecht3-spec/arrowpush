@@ -8,8 +8,9 @@ from rdkit import Chem
 
 import mechanism as cli
 from conftest import MECHANISMS, RADICAL, scene_of
-from layout import _samples, layout, style_formula, style_name
-from model import from_dict, load, parse_species
+from condense import without_repeats
+from layout import _samples, layout, main_line, molecules_at_arrow, parts, style_formula, style_name
+from model import FormatError, from_dict, load, parse_species
 from to_svg import ACCENT, to_svg
 
 import numpy as np
@@ -74,18 +75,84 @@ def test_curved_arrow_count_equals_json(path):
     assert len(groups) == len(scene_of(path).curved) == expected
 
 
+@pytest.mark.parametrize("path", [p for p in MECHANISMS if p != RADICAL], ids=lambda p: p.stem)
+def test_molecules_enter_above_and_leave_below_the_arrow(path):
+    scene = scene_of(path)
+    at, arrows = iter(scene.molecules), iter(scene.arrows)
+    for part in parts(load(path)):
+        for step, (main, kept) in zip(part.steps, main_line(part)):
+            arrow = next(arrows)
+            level = arrow.start[1]
+            entering, going = molecules_at_arrow(step, main, kept)
+            for place, group in (("line", [step.reactants[main]]), ("above", entering), ("below", going)):
+                for _ in group:
+                    molecule = next(at)
+                    xs, ys = zip(*((a.x, a.y) for a in molecule.atoms))
+                    if place == "line":
+                        assert max(xs) < arrow.start[0] and min(ys) - 0.1 <= level <= max(ys) + 0.1
+                    else:
+                        assert arrow.start[0] < min(xs) and max(xs) < arrow.end[0]
+                        assert max(ys) < level if place == "above" else min(ys) > level
+        next(at)  # the final product of this part
+    assert not list(at)
+    assert not [t for t in scene.texts if t.kind == "plus"]
+
+
+def test_a_simple_step_stays_on_one_line(example):
+    scene = scene_of(RADICAL)
+    (plus,), (arrow,) = [t for t in scene.texts if t.kind == "plus"], scene.arrows
+    assert abs(plus.runs[0].y - 0.35 * 12 - arrow.start[1]) < 0.01
+    data = example("radical")
+    data["steps"][0]["conditions"] = {"above": "ROOR"}
+    assert not [t for t in layout(from_dict(data)).texts if t.kind == "plus"]
+
+
 @each
-def test_states_are_drawn_once(path):
-    data = load(path)
-    total = len(data.steps[0].reactants)
-    for before, after in zip(data.steps, data.steps[1:]):
-        used = {a.GetAtomMapNum() for s in after.reactants for a in parse_species(s).GetAtoms()}
-        dropped = [
-            s for s in before.products if not used & {a.GetAtomMapNum() for a in parse_species(s).GetAtoms()}
-        ]
-        total += len(after.reactants) + len(dropped)
-    total += len(data.steps[-1].products)
-    assert len(scene_of(path).molecules) == total
+def test_conditions_stand_between_the_arrow_and_the_molecules_above(path):
+    scene = scene_of(path)
+    for arrow in scene.arrows:
+        texts = [t for t in scene.texts if t.kind == "condition" and t.step == arrow.step]
+        for text in texts:
+            assert max(b[3] for b in text.boxes) < arrow.start[1]
+            for molecule in scene.molecules:
+                if molecule.step == arrow.step and arrow.start[0] < molecule.atoms[0].x < arrow.end[0]:
+                    ys = [a.y for a in molecule.atoms]
+                    assert max(ys) < min(b[1] for b in text.boxes) or min(ys) > arrow.start[1]
+
+
+def test_only_one_way_arrows_mark_what_leaves():
+    def signs(name):
+        return [t.step for t in scene_of(next(p for p in MECHANISMS if p.stem == name)).texts if t.kind == "minus"]
+
+    assert signs("sn2") == [1] and signs("nitration") == [6]
+    assert signs("aldol") == signs("e1") == signs("fischer") == []
+
+
+def test_unchanged_molecules_are_drawn_once(example):
+    data = example("sn2")
+    for side in ("reactants", "products"):
+        data["steps"][0][side].append("[CH3:31][CH2:32][NH:33][CH2:34][CH3:35]")
+    scene = layout(from_dict(data))
+    (spectator,) = [m for m in scene.molecules if m.atoms[0].map == 33]
+    assert spectator.atoms[0].y < scene.arrows[0].start[1]
+
+
+def test_compound_numbers_of_a_row_are_level():
+    numbers = [t for t in scene_of(next(p for p in MECHANISMS if p.stem == "aldol")).texts if t.kind == "number"]
+    assert len(numbers) == 5 and len({round(t.runs[0].y, 2) for t in numbers}) == 1
+
+
+def test_new_part_starts_a_new_row_with_its_own_molecule(example):
+    data = example("nitration")
+    scene = layout(from_dict(data))
+    levels = [round(a.start[1]) for a in scene.arrows]
+    assert levels[1] < levels[2]
+    first, second = parts(from_dict(data))
+    assert [len(first.steps), len(second.steps)] == [2, 4]
+    assert second.steps[0].reactants[main_line(second)[0][0]].startswith("[CH:11]1")
+    data["steps"][2]["new_part"] = "yes"
+    with pytest.raises(FormatError, match="new_part"):
+        from_dict(data)
 
 
 @each
@@ -104,7 +171,7 @@ def test_svg_is_self_contained(path):
 def test_map_numbers_are_not_shown(path):
     for molecule in scene_of(path).molecules:
         for atom in molecule.atoms:
-            if atom.label:
+            if atom.label and not atom.hidden:
                 numbers = re.findall(r"\d+", atom.label.text)
                 allowed = {str(atom.hydrogens), str(abs(atom.charge))}
                 assert set(numbers) <= allowed
@@ -125,21 +192,18 @@ def test_long_mechanisms_break_into_rows():
     assert len({round(a.start[1]) for a in scene.arrows}) > 1
 
 
-@each
-def test_plus_signs_are_level_with_the_reaction_arrow(path):
-    scene = scene_of(path)
-    levels = [a.start[1] for a in scene.arrows]
-    for plus in (t for t in scene.texts if t.kind == "plus"):
-        assert min(abs(plus.runs[0].y - 0.35 * 12 - y) for y in levels) < 0.01
-
-
-@each
-def test_minus_signs_do_not_look_like_lone_pairs(path):
-    for molecule in scene_of(path).molecules:
-        for atom in molecule.atoms:
-            if atom.charge < 0:
-                (box,) = [b for r, b in zip(atom.label.runs, atom.label.boxes) if "\u2212" in r.text]
-                assert abs((box[0] + box[2]) / 2 - atom.x) > 3
+def test_unconnected_steps_keep_the_product_on_the_line():
+    """Step 2 starts from other molecules, so the product of step 1 is still shown."""
+    proton = lambda a, h, b: [{"from": {"lone_pair": a}, "to": {"new_bond": [a, h]}},
+                              {"from": {"bond": [h, b]}, "to": {"atom": b}}]  # fmt: skip
+    scene = layout(from_dict({"steps": [
+        {"reactants": ["[CH3:1][O-:2]", "[H:3][Cl:4]"], "arrows": proton(2, 3, 4),
+         "products": ["[CH3:1][O:2][H:3]", "[Cl-:4]"]},
+        {"reactants": ["[CH3:11][S-:12]", "[H:13][Br:14]"], "arrows": proton(12, 13, 14),
+         "products": ["[CH3:11][S:12][H:13]", "[Br-:14]"]},
+    ]}))  # fmt: skip
+    (plus,) = [t for t in scene.texts if t.kind == "plus"]
+    assert abs(plus.runs[0].y - 0.35 * 12 - scene.arrows[1].start[1]) < 0.01
 
 
 def test_title_and_step_names_are_optional(example):
@@ -159,7 +223,7 @@ def test_fishhooks_have_half_heads():
 
 def test_colours_and_background():
     scene = scene_of(MECHANISMS[0])
-    assert ACCENT in to_svg(scene) and ACCENT not in to_svg(scene, mono=True)
+    assert ACCENT not in to_svg(scene) and ACCENT in to_svg(scene, red=True)
     assert 'class="background"' in to_svg(scene)
     assert 'class="background"' not in to_svg(scene, transparent=True)
 
@@ -248,7 +312,7 @@ def test_show_all_lone_pairs(example):
     data = example("sn2")
     data["show_lone_pairs"] = "all"
     dots = layout(from_dict(data)).dots
-    # OH-: 3, Br: 3, methanol O: 2, bromide: 4
+    # Br: 3, OH-: 3, bromide: 4, methanol O: 2
     assert len(dots) == 12
 
 
@@ -260,7 +324,64 @@ def test_lone_pair_styles(example):
         pairs = [g for g in root.iter(f"{SVG}g") if "lone-pair" in g.get("class", "")]
         assert len(pairs) == 3
         assert {e.tag for g in pairs for e in g} == {SVG + tag}
-    assert load(MECHANISMS[0]).lone_pair_style == "lines"
+    scene = scene_of(MECHANISMS[0])
+    assert not [d for d in scene.dots if len(d.points) == 2]  # none by default
+
+
+@each
+def test_charges_are_circled_like_in_chemdraw(path):
+    charges = [g for g in tree_of(path).iter(f"{SVG}g") if g.get("class") == "charge"]
+    drawn = [a for m in scene_of(path).molecules for a in m.atoms if a.label and re.search("[+\u2212]", a.label.text)]
+    assert len(charges) == len(drawn)
+
+
+@each
+def test_bonds_are_not_hidden_by_labels(path):
+    for molecule in scene_of(path).molecules:
+        spots = {a.map: (a.x, a.y) for a in molecule.atoms}
+        for bond in molecule.bonds:
+            if bond.order == 1 and not bond.stereo:
+                (x0, y0, x1, y1), (a, b) = bond.lines[0], (spots[bond.begin], spots[bond.end])
+                full = np.hypot(b[0] - a[0], b[1] - a[1])
+                assert np.hypot(x1 - x0, y1 - y0) > 0.2 * full, (bond.begin, bond.end)
+                for atom in molecule.atoms:  # a charge must not cut into a bond
+                    for run, box in zip(atom.label.runs, atom.label.boxes) if atom.label else ():
+                        if run.style == "circle":
+                            points = np.linspace(a, b, 30)
+                            inside = [box[0] < x < box[2] and box[1] < y < box[3] for x, y in points]
+                            assert not any(inside), (bond.begin, bond.end, atom.map)
+
+
+def steps_of(*pairs):
+    return from_dict({"steps": [
+        {"reactants": r, "products": p, "arrows": [{"from": {"lone_pair": 1}, "to": {"atom": 1}}]} for r, p in pairs
+    ]})  # fmt: skip
+
+
+def test_main_line_follows_the_final_product():
+    ylide, ketone = "[CH2-:1][P+:2]([CH3:3])([CH3:4])[CH3:5]", "[CH3:6][C:7](=[O:8])[CH3:9]"
+    ring = "[CH2:1]1[P:2]([CH3:3])([CH3:4])([CH3:5])[O:8][C:7]1([CH3:6])[CH3:9]"
+    ends = ["[CH2:1]=[C:7]([CH3:6])[CH3:9]", "[O:8]=[P:2]([CH3:3])([CH3:4])[CH3:5]"]
+    assert main_line(steps_of(([ylide, ketone], [ring]), ([ring], ends))) == [(1, 0), (0, 0)]
+
+
+def test_main_line_does_not_depend_on_the_order(example):
+    data = example("aldol")
+    before = [s["reactants"][m] for s, (m, _) in zip(data["steps"], main_line(from_dict(data)))]
+    for step in data["steps"]:
+        step["reactants"].reverse()
+    for step in data["steps"][:-1]:
+        step["products"].reverse()
+    assert [s["reactants"][m] for s, (m, _) in zip(data["steps"], main_line(from_dict(data)))] == before
+
+
+@pytest.mark.parametrize("text, left", [
+    ("NaOEt", ""), ("NaOEt, THF", "THF"), ("EtOH", ""), ("0 °C, EtOH", "0 °C"), ("NaOEt (cat.)", "NaOEt (cat.)"),
+    ("heat", "\u0394T"), ("NaOEt, heat", "\u0394T"), ("CH3CH2OH; NaOEt; 2 h", "2 h"), ("H2O", "H2O"), ("", ""),
+])  # fmt: skip
+def test_conditions_do_not_repeat_drawn_molecules(text, left):
+    drawn = [parse_species("[CH3:1][CH2:2][O-:3]"), parse_species("[CH3:4][CH2:5][O:6][H:7]")]
+    assert without_repeats(text, drawn) == left
 
 
 def test_unpaired_electrons_stay_dots():

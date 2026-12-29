@@ -30,18 +30,39 @@ A mechanism is one JSON object.
 | `title` | Name of the mechanism. Drawn as a heading only with `"show_title": true`. |
 | `show_step_names` | `true` draws each step's `label` above its reaction arrow. Default `false`. |
 | `compounds` | Optional compound numbers, see below. |
-| `show_lone_pairs` | `"arrows"` (default): on atoms where an arrow starts at a lone pair. `"all"`: everywhere. |
-| `lone_pair_style` | `"lines"` (default), `"dots"` or `"none"`. ChemDraw files never contain lone pairs. |
+| `lone_pair_style` | `"none"` (default), `"lines"` or `"dots"`. ChemDraw files never contain lone pairs. |
+| `show_lone_pairs` | Which ones: `"arrows"` (default) where an arrow starts at a lone pair, `"all"` everywhere. `"all"` alone draws lines. |
 
 ## Step
 
 | Field | Meaning |
 |---|---|
-| `reactants`, `products` | Required. One SMILES per molecule, in left-to-right drawing order. |
+| `reactants`, `products` | Required. One SMILES per molecule, in any order, except that the main product comes first in the last step. |
 | `arrows` | Required. All curved arrows of this step; they act together. |
 | `type` | `"forward"` (default), `"equilibrium"` or `"resonance"`. |
+| `new_part` | `true` starts a new part of the mechanism with its own molecule on the line, see below. |
 | `label` | Step name. Drawn only with `"show_step_names": true`. |
-| `conditions` | Optional `{"above": "...", "below": "..."}`. Write formulas plainly: `H2SO4` gets its subscripts automatically. |
+| `conditions` | Optional `{"above": "...", "below": "..."}`. Write formulas plainly: `H2SO4` gets its subscripts automatically. Parts that only name a molecule drawn at this arrow are left out, see below. |
+
+## What is drawn where
+
+- **On the line** is one molecule per state: the main product, followed backwards through
+  the steps. It starts from the **first product of the last step**, so list the main
+  product first there.
+- **Above the reaction arrow** are all other reactants of the step, **below it** all other
+  products. Curved arrows run between the line and the molecules above the arrow.
+- Small molecules there are condensed: EtO⁻, H–OEt, Et3N, H2SO4. Atoms that a curved arrow
+  touches always stay visible. Larger molecules are drawn as skeletal formulas.
+- A single step with one product and no `conditions` is drawn on one line instead: A + B → C.
+- A molecule that a one-way arrow releases gets a "–" in front of it. At an equilibrium it
+  has none, because it can react back.
+- A molecule that is the same in `reactants` and `products` is drawn once, above the arrow.
+- Set `"new_part": true` on a step if the steps before it only prepare its reagent. In the
+  nitration, the first part makes NO2⁺, and the second starts with benzene on the line and
+  NO2⁺ above the arrow. The first product of the last step of **each part** is its main product.
+- `conditions` stand directly on the arrow, below the molecules that enter; first `above`, then
+  `below`. `heat` is written as ΔT. `NaOEt` is left out if ethoxide is drawn at the
+  arrow, and `NaOEt, THF` becomes `THF`. `NaOEt (cat.)` says more than the drawing and stays.
 
 ## Species
 
@@ -98,7 +119,7 @@ moves to one of its own atoms or to a bond that shares an atom.
 - A molecule made only of new map numbers is an added reagent. A second equivalent
   of the same reagent needs new numbers.
 - Products that the next step does not use can be left out there. They are drawn
-  once, next to the following state.
+  below the reaction arrow of the step that makes them.
 - A `resonance` step only moves pi electrons and lone pairs.
 
 ## Reading the errors

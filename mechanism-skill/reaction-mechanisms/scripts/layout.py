@@ -9,12 +9,14 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdCoordGen, rdDepictor
 
+from condense import Condensed, condense, without_repeats
 from model import Mechanism, parse_species
 from validate import State, match_compounds
 
@@ -37,8 +39,13 @@ BIG_HEAD = 9.0  # reaction arrows
 BIG_HEAD_HALF = 2.25
 NOTCH = 0.875  # length of a head along its axis, relative to its full length
 CIRCLE = 3.93  # radius of a circled charge
+DASH = "\u2013"  # in front of a molecule that leaves for good
 MARGIN = 14.0
 ROW_WIDTH = 540.0 - 2 * MARGIN  # one ChemDraw page
+GAP = 12.0  # between a molecule and a reaction arrow
+CLEAR = 8.0  # between a reaction arrow and the molecules above and below it
+TOWARDS = np.array([0.87, -0.5])  # from the molecule on the line to those above the arrow
+PART = 22.0  # extra space between two parts of a mechanism
 STACK = 8.4  # line distance of an H above or below its atom, as in ChemDraw
 
 
@@ -61,7 +68,7 @@ class Run:
 class Label:
     runs: list[Run]
     boxes: list[tuple]  # ink boxes (x0, y0, x1, y1)
-    kind: str = "atom"  # atom | plus | condition | step-label | title | number
+    kind: str = "atom"  # atom | plus | minus | condition | step-label | title | number
     side: str = "right"  # where the hydrogens of an atom label are
     bold: bool = False
     step: int = 0
@@ -87,6 +94,8 @@ class SceneAtom:
     hydrogens: int
     radical: int
     label: Label | None = None
+    hidden: list[SceneAtom] = field(default_factory=list)  # atoms written inside the label
+    hidden_bonds: list[SceneBond] = field(default_factory=list)
 
 
 @dataclass
@@ -114,6 +123,7 @@ class Dots:
     atom: int
     points: list[tuple]
     step: int
+    molecule: int  # index in Scene.molecules
     line: bool = False  # draw the pair as a line between its two points
 
 
@@ -178,6 +188,8 @@ def _ink(run, bold=False):
     x1 = run.x + text_width(run.text, run.size, bold)
     if run.text == "\u2212":
         return (run.x + 0.3, run.y - 0.42 * run.size, x1 - 0.3, run.y - 0.29 * run.size)
+    if run.text == DASH:
+        return (run.x, run.y - 0.32 * run.size, x1, run.y - 0.23 * run.size)
     if run.text == "+":
         return (run.x + 0.3, run.y - 0.6 * run.size, x1 - 0.3, run.y - 0.1 * run.size)
     descent = 0.21 if re.search(r"[gjpqy,;()\[\]]", run.text) else 0.0
@@ -322,18 +334,25 @@ def _crosses(points, a, b):
 class Species:
     """One molecule: chemistry plus its position while the state is composed."""
 
-    def __init__(self, smiles, pair_gap=PAIR_LINE, circled=False, number=""):
-        self.circled = circled  # charges as circled symbols
+    def __init__(self, smiles, pair_gap=None, number="", touched=None):
+        """`touched`: atoms with curved arrows if the molecule may be condensed, else None."""
         self.number = number
         self.pair_gap = pair_gap or PAIR_GAP
         self.hide_pairs = pair_gap is None
-        self.paired = set()  # atoms that show their lone pairs
         self.mol = parse_species(smiles)
         self.state = State.from_mols([self.mol])
-        self.maps = [a.GetAtomMapNum() for a in self.mol.GetAtoms()]
-        self.key = frozenset(self.maps)
+        self.every = [a.GetAtomMapNum() for a in self.mol.GetAtoms()]
+        self.key = frozenset(self.every)
+        self.short = condense(self.mol, touched) if touched is not None else Condensed()
+        absorbed = self.short.absorbed
+        for host in absorbed.values():
+            self.state.hydrogens[host] += 1
+        for h, host in absorbed.items():  # keep the electron count of the host
+            del self.state.bonds[frozenset((h, host))]
+        self.maps = [m for m in self.every if m not in self.short.hidden and m not in absorbed]
+        self.bonds = {k: v for k, v in self.state.bonds.items() if k <= set(self.maps)}
         self.neighbours = {m: [] for m in self.maps}
-        for pair in self.state.bonds:
+        for pair in self.bonds:
             a, b = pair
             self.neighbours[a].append(b)
             self.neighbours[b].append(a)
@@ -346,6 +365,12 @@ class Species:
 
     def order(self, a, b):
         return int(self.state.bonds[frozenset((a, b))])
+
+    def charge(self, m):
+        """The charge drawn at an atom; a formula carries that of the whole molecule."""
+        if self.short.formula:
+            return Chem.GetFormalCharge(self.mol)
+        return int(self.state.charge(m))
 
     def heavy(self):
         return [m for m in self.maps if self.element(m) != 1]
@@ -393,7 +418,7 @@ def _raw_coordinates(species):
         turn += weight * np.exp(12j * math.atan2(v[1], v[0]))
         kind = {Chem.BondDir.BEGINWEDGE: "wedge", Chem.BondDir.BEGINDASH: "hash"}.get(bond.GetBondDir())
         if kind:
-            wedges[(species.maps[i], species.maps[j])] = kind
+            wedges[(species.every[i], species.every[j])] = kind
     points = points - points.mean(axis=0)
     if lengths:
         points *= BOND / (sum(lengths) / len(lengths))
@@ -401,13 +426,14 @@ def _raw_coordinates(species):
         points = points @ _rotation(angle).T
     # Bonds from carbon to a drawn hydrogen are longer, so that the arrow which
     # starts at their middle has room next to the neighbouring bond.
-    for i, m in enumerate(species.maps):
-        if species.element(m) == 1 and len(species.neighbours[m]) == 1:
+    for i, m in enumerate(species.every):
+        if m in species.maps and species.element(m) == 1 and len(species.neighbours[m]) == 1:
             host = species.neighbours[m][0]
             if species.element(host) == 6:
-                j = species.maps.index(host)
+                j = species.every.index(host)
                 points[i] = points[j] + (points[i] - points[j]) * CH_STRETCH
-    species.raw = points
+    species.offsets = dict(zip(species.every, points))
+    species.raw = np.array([species.offsets[m] for m in species.maps])
     species.raw_wedges = wedges
 
 
@@ -416,12 +442,12 @@ def _rotation(angle):
     return np.array([[c, -s], [s, c]])
 
 
-def _orient(species, previous, groups, partners, leaving):
+def _orient(species, previous, groups, partners, leaving, keep=2.2):
     """Choose rotation and reflection: like before, tidy, and facing its partner.
 
     previous: map -> position in the last state. partners: list of
-    (own atom, direction to the partner as +1/-1). leaving: set of bonds that
-    lose electrons, for collinear attack.
+    (own atom, unit vector to the partner). leaving: set of bonds that
+    lose electrons, for collinear attack. keep: cost of moving away from `previous`.
     """
     _raw_coordinates(species)
     raw, maps = species.raw, species.maps
@@ -446,12 +472,12 @@ def _orient(species, previous, groups, partners, leaving):
                 a, b = points[index], old
                 total = weights.sum()
                 d = (a - (a * weights).sum(axis=0) / total) - (b - (b * weights).sum(axis=0) / total)
-                cost += 2.2 * math.sqrt((weights * d**2).sum() / total) / BOND
-            for atom, side in partners:
-                reach = max(p[0] * side for p in points) - at[atom][0] * side
+                cost += keep * math.sqrt((weights * d**2).sum() / total) / BOND
+            for atom, way in partners:
+                reach = max(p @ way for p in points) - at[atom] @ way
                 cost += 1.3 * reach / BOND
                 for n in species.neighbours[atom]:
-                    towards = _unit(at[n] - at[atom])[0] * side
+                    towards = float(_unit(at[n] - at[atom]) @ way)
                     if frozenset((atom, n)) in leaving and (
                         species.element(atom) == 1 or species.order(atom, n) == 1
                     ):
@@ -471,13 +497,13 @@ def _orient(species, previous, groups, partners, leaving):
 
 def _tidiness(species, at, heavy):
     cost = 0.0
-    for pair, order in species.state.bonds.items():
+    for pair, order in species.bonds.items():
         a, b = pair
         v = _unit(at[b] - at[a])
         if len(species.maps) == 2 or heavy == 2 and 1 not in (species.element(a), species.element(b)):
             cost += 0.8 * abs(v[1])
-        elif heavy > 2 and len(species.state.bonds) > 2:
-            cost += 0.25 * (abs(v[1]) < 0.1) / len(species.state.bonds) * 3
+        elif heavy > 2 and len(species.bonds) > 2:
+            cost += 0.25 * (abs(v[1]) < 0.1) / len(species.bonds) * 3
         if order == 2 and 8 in (species.element(a), species.element(b)):
             up = v[1] if species.element(b) == 8 else -v[1]
             cost += 0.25 * max(0.0, up)
@@ -519,7 +545,7 @@ def _make_labels(species):
     for m in wanted:
         core[m] = _atom_label(species, m, "right", "right", bare=True)
     for m in wanted * 3:  # later rounds see where all other labels ended up
-        h, charge = species.state.hydrogens[m], species.state.charge(m)
+        h, charge = _hydrogens(species, m), species.charge(m)
         best = None
         for rank, (side, sign) in enumerate(
             itertools.product(("right", "left", "up", "down") if h else ("right",), ("right", "left", "up", "down", "low right", "low left") if charge else ("right",))
@@ -533,8 +559,15 @@ def _make_labels(species):
             if not species.neighbours[m] and h > 2 and side == "left":
                 cost += 0 if species.element(m) == 8 else 2
                 cost -= 1.0 * (species.element(m) == 8)  # H3O+, but NH3 and CH4
-            if charge < 0 and sign in ("up", "down") and not species.circled:
-                cost += 8  # a minus there looks like a lone pair line
+            if not species.neighbours[m] and h == 1 and species.element(m) in (9, 17, 35, 53):
+                cost += 1.0 * (side == "right")  # HBr, not BrH
+            if species.short.groups and m == species.short.core and sign.endswith(_group_side(species, m)):
+                cost += 3.0  # the charge belongs to the atom, not to its group
+            if species.short.groups and m == species.short.core and h:
+                away = _group_side(species, m)
+                if not species.neighbours[m]:
+                    away = "left" if away == "right" else "right"  # EtOH
+                cost += 20 * (side != away)
             if side == sign and side in ("up", "down") or h and sign == f"low {side}":
                 continue
             extra = label.attached
@@ -542,6 +575,10 @@ def _make_labels(species):
                 way = {"right": (1, 0), "left": (-1, 0), "up": (0, -1), "down": (0, 1)}[side]
                 mean = np.mean([_unit(species.pos[n] - species.pos[m]) for n in species.neighbours[m]], axis=0)
                 cost += (12.0 if ring[m] else 3.0) * max(0.0, float(mean @ way))
+            for pair in species.bonds if charge else ():  # a charge must not hide any bond
+                a, b = (species.pos[x] for x in pair)
+                samples = a + np.linspace(0.1, 0.9, 20)[:, None] * (b - a)
+                cost += 12.0 * sum(_inside(p, label.boxes[-1], 0.3) for p in samples)
             for n in species.neighbours[m]:
                 a, b = species.pos[m], species.pos[n]
                 samples = a + np.linspace(0.1, 1, 12)[:, None] * (b - a)
@@ -560,18 +597,69 @@ def _make_labels(species):
                         continue
                     cost += 4 * any(_overlap(x, y, 0.5) for x in extra for y in boxes)
                     cost += 4 * any(_overlap(x, y, 1.6) for x in extra for y in boxes)
+                    if charge:  # a charge must not seem to belong to another atom
+                        cost += 2 * (other not in species.neighbours[m]) * any(_overlap(label.boxes[-1], y, 4.0) for y in boxes)
+                        cost += 30 * any(_overlap(label.boxes[-1], y, 0.3) for y in boxes)
             cost += rank * 1e-3
             if best is None or cost < best[0]:
                 best = (cost, label)
         species.labels[m] = best[1]
 
 
+def _hydrogens(species, m):
+    return 0 if species.short.formula else species.state.hydrogens[m]
+
+
+def _group_side(species, m):
+    """Condensed groups stand opposite to the bond; without one it is EtO- but -OSO3H."""
+    if species.neighbours[m]:
+        return "left" if species.pos[species.neighbours[m][0]][0] > species.pos[m][0] else "right"
+    return "right" if any(name == "SO3H" for name, _ in species.short.groups) else "left"
+
+
+def _group_runs(groups, x, base):
+    """Runs from x to the right, and their total width."""
+    text = "".join(name + (str(count) if count > 1 else "") for name, count in groups)
+    runs, start = [], x
+    for part in re.findall(r"\d+|\D+", text):
+        size = SMALL if part.isdigit() else FONT
+        runs.append(Run(part, x, base + 2.0 * part.isdigit(), size, "sub" if part.isdigit() else "normal"))
+        x += text_width(part, size)
+    return runs, x - start
+
+
+def _formula_label(species, m, sign):
+    x, y = species.pos[m]
+    base = y + CAP * FONT / 2
+    runs, width = _group_runs([(species.short.formula, 1)], x, base)
+    for run in runs:
+        run.x -= width / 2
+    if species.charge(m):
+        runs.append(_charge_run(species, m, sign, runs))
+    return Label(runs, [_ink(r) for r in runs])
+
+
+def _charge_run(species, m, sign, runs):
+    charge, boxes = species.charge(m), [_ink(r) for r in runs]
+    if abs(charge) == 1:
+        centre = species.pos[m]
+        if species.short.formula:  # the charge belongs to the whole: at the end of the formula
+            centre = np.array([runs[-1].x + text_width(runs[-1].text, runs[-1].size) / 2, centre[1]])
+        near = [b for n in species.neighbours[m] if n in species.labels for b in species.labels[n].boxes]
+        return _circle(centre, charge, sign, boxes, near)
+    # There is no symbol for multiple charges: "2+" at an upper corner of the label.
+    text, box = f"{abs(charge)}{'+' if charge > 0 else MINUS}", _union(boxes)
+    x = box[0] - text_width(text, SMALL) - 0.3 if "left" in sign else box[2] + 0.3
+    return Run(text, x, species.pos[m][1] + CAP * FONT / 2 - 4.4, SMALL, "charge")
+
+
 def _atom_label(species, m, side, sign, bare=False):
     """Element at the atom position; hydrogens on `side`, charge on `sign`."""
+    if species.short.formula and not bare:
+        return _formula_label(species, m, sign)
     x, y = species.pos[m]
     symbol = Chem.GetPeriodicTable().GetElementSymbol(species.element(m))
-    h = 0 if bare else species.state.hydrogens[m]
-    charge = 0 if bare else int(species.state.charge(m))
+    h = 0 if bare else _hydrogens(species, m)
     base = y + CAP * FONT / 2
     # Two-letter symbols are centred as a whole.
     width = text_width(symbol, FONT)
@@ -597,33 +685,27 @@ def _atom_label(species, m, side, sign, bare=False):
         stacked.append(Run("H", hx, base + dy, FONT))
         if count:
             stacked.append(Run(count, hx + text_width("H", FONT), base + dy + 2.0, SMALL, "sub"))
-    if abs(charge) == 1 and species.circled:
-        stacked.append(_circle(species.pos[m], charge, sign, [_ink(r) for r in [*before, element, *after, *stacked]]))
-    elif charge:
-        text = (str(abs(charge)) if abs(charge) > 1 else "") + ("+" if charge > 0 else "\u2212")
-        w = text_width(text, SMALL)
-        # Leave room for a lone pair line between the symbol and its charge.
-        room = 3.4 if m in species.paired and species.pair_gap == PAIR_LINE else 0.3
-        apart = "charge" if room > 1 and not (h and side == sign) else "sup"
-        if sign == "right":
-            after.append(Run(text, right + (0.3 if h and side == "right" else room), base - 4.4, SMALL, apart))
-        elif sign == "left":
-            before.insert(0, Run(text, left - w - (0.3 if h and side == "left" else room), base - 4.4, SMALL, apart))
+    if species.short.groups and m == species.short.core and not bare:
+        groups = species.short.groups
+        if _group_side(species, m) == "right":
+            after += _group_runs(groups, right, base)[0]
         else:
-            low = 0.29 if charge < 0 else 0.1  # ink of the sign above its baseline
-            top = y - CAP * FONT / 2 - 1.5 + low * SMALL
-            under = y + CAP * FONT / 2 + 1.5 + (0.42 if charge < 0 else 0.6) * SMALL
-            if sign.startswith("low"):
-                edge = x + width / 2 + 0.6 if sign == "low right" else x - width / 2 - 0.6 - w
-                stacked.append(Run(text, edge, under - 2.6, SMALL, "charge"))
-            else:
-                stacked.append(Run(text, x - w / 2, top if sign == "up" else under, SMALL, "charge"))
+            groups = [("HO3S", n) if name == "SO3H" else (name, n) for name, n in groups]
+            before = _group_runs(groups, left - _group_runs(groups, 0, 0)[1], base)[0] + before
+    if not bare and species.charge(m):
+        stacked.append(_charge_run(species, m, sign, [*before, element, *after, *stacked]))
     runs = before + [element] + after + stacked
     return Label(runs, [_ink(r) for r in runs], side=side, core=len(before))
 
 
-def _circle(position, charge, sign, boxes):
-    """A circled charge as close to the atom as the label allows."""
+MINUS = "\u2212"
+
+
+def _circle(position, charge, sign, boxes, near=()):
+    """A circled charge as close to the atom as its label allows.
+
+    It gives way to the labels in `near` only a little, so that it stays at its atom.
+    """
     u = _unit({
         "right": (1, -1), "left": (-1, -1), "up": (0, -1), "down": (0, 1),
         "low right": (1, 1), "low left": (-1, 1),
@@ -631,10 +713,13 @@ def _circle(position, charge, sign, boxes):
     r = 9.2
     while True:
         x, y = position + u * r
-        gaps = (
-            math.hypot(max(b[0] - x, 0, x - b[2]), max(b[1] - y, 0, y - b[3])) for b in boxes
+        def gap(b):
+            return math.hypot(max(b[0] - x, 0, x - b[2]), max(b[1] - y, 0, y - b[3]))
+
+        crowded = r < 13 and any(
+            gap(b) < CIRCLE + 1.0 or _overlap((x - CIRCLE, y - CIRCLE, x + CIRCLE, y + CIRCLE), b, 0.2) for b in near
         )
-        if min(gaps) >= CIRCLE + 1.0:
+        if not crowded and min(map(gap, boxes)) >= CIRCLE + 1.0:
             return Run("+" if charge > 0 else "\u2212", x - CIRCLE, y, SMALL, "circle")
         r += 0.2
 
@@ -645,9 +730,9 @@ def _circle(position, charge, sign, boxes):
 def _scene_bonds(species):
     bonds = []
     rings = [
-        [species.maps[i] for i in ring] for ring in species.mol.GetRingInfo().AtomRings()
+        [species.every[i] for i in ring] for ring in species.mol.GetRingInfo().AtomRings()
     ]
-    for pair, order in species.state.bonds.items():
+    for pair, order in species.bonds.items():
         a, b = sorted(pair)
         stereo = species.wedges.get((a, b)) or species.wedges.get((b, a)) or ""
         if (b, a) in species.wedges:
@@ -791,25 +876,43 @@ def _fill_slots(costs, count, fixed=()):
 
 
 # --------------------------------------------------------------------------
-# One state: the molecules between two reaction arrows, with curved arrows
+# One state: a molecule, the reaction arrow after it and everything at that arrow
 
 
 class StateLayout:
-    def __init__(self, number, species, previous, groups, arrows, show_all):
+    """`line` stands in front of the reaction arrow, `above` enters and `leaving` goes.
+
+    Curved arrows run between `line` and `above`. `leaving` is a layout of its own, because
+    its atoms can be the same as those of the reactants.
+    """
+
+    def __init__(
+        self, number, line, previous=None, groups=(), show_all=False,
+        step=None, above=(), leaving=(), show_name=False, resonance=False, ahead=(), minus=False,
+    ):  # fmt: skip
+        """`resonance`: the state before is a resonance structure of this one.
+        `ahead`: atoms that react with a reagent once the resonance structures are done.
+        `minus`: write a minus sign in front of each molecule."""
+        self.resonance, self.ahead, self.minus = resonance, ahead, minus
         self.number = number  # step whose curved arrows are drawn here
-        self.species = species
-        self.arrows = arrows
+        self.line, self.above = line, list(above)
+        self.species = [*self.line, *self.above]
+        self.arrows = step.arrows if step else []
+        self.step = step
         self.show_all = show_all
-        self.plus = []
+        self.texts = []  # plus signs, compound numbers above the arrow, conditions
         self.dots = []
         self.curves = []
-        self.owner = {m: s for s in species for m in s.maps}
+        self.shaft = None  # (x0, x1) of the reaction arrow, which lies on y = 0
+        self.leaving = None
+        if leaving:  # from an equilibrium it can come back
+            self.leaving = StateLayout(number, leaving, show_all=show_all, minus=step.type == "forward")
+        self.owner = {m: s for s in self.species for m in s.maps}
         self.pairs = self._visible_pairs()
-        for m in self.pairs:
-            if not self.owner[m].hide_pairs:
-                self.owner[m].paired.add(m)
-        self._compose(previous, groups)
+        self._compose(previous or {}, groups)
         self._route()
+        if step and show_name:
+            self._write_name()
 
     def _visible_pairs(self):
         """Atom -> number of lone pairs to draw."""
@@ -825,7 +928,7 @@ class StateLayout:
                 pairs[m] = max(1, min(4, int(self.owner[m].state.nonbonding[m]) // 2))
         return pairs
 
-    # --- molecules side by side
+    # --- positions of the molecules
 
     def _compose(self, previous, groups):
         leaving = {frozenset(a.source) for a in self.arrows if a.source_kind == "bond"}
@@ -836,44 +939,107 @@ class StateLayout:
             a, b = arrow.target
             if self.owner[a] is not self.owner[b] and (a, b) not in contacts and (b, a) not in contacts:
                 contacts.append((a, b))
-        rank = {id(s): i for i, s in enumerate(self.species)}
+        # Reagents that react with the molecule on the line stand closest to it.
+        self.above.sort(
+            key=lambda s: not any({self.owner[a], self.owner[b]} & set(self.line) and s in (self.owner[a], self.owner[b])
+                                  for a, b in contacts)
+        )  # fmt: skip
+        rank = {id(s): i for i, s in enumerate([*self.line, *self.above])}
         for s in self.species:
             partners = []
             for a, b in contacts:
                 for own, other in ((a, b), (b, a)):
                     if self.owner[own] is s:
-                        side = 1 if rank[id(self.owner[other])] > rank[id(s)] else -1
-                        partners.append((own, side))
-            _orient(s, previous, groups, partners, leaving)
-        fishhooks = {frozenset(a.target) for a in self.arrows if a.electrons == 1}
+                        mate = self.owner[other]
+                        side = 1 if rank[id(mate)] > rank[id(s)] else -1
+                        level = (s in self.above) == (mate in self.above)
+                        partners.append((own, side * (np.array([1.0, 0.0]) if level else TOWARDS)))
+            partners += [(m, TOWARDS) for m in self.ahead if m in s.maps]
+            # Only the molecule on the line keeps its orientation from state to state.
+            before = previous if s in self.line else {}
+            _orient(s, before, groups, partners, leaving, 20.0 if self.resonance else 2.2)
+        fishhooks = any(a.electrons == 1 for a in self.arrows)
         x = 0.0
-        for i, s in enumerate(self.species):
-            box = s.box()
-            before = self.species[:i]
-            touch = next(
-                ((a, b) if self.owner[b] is s else (b, a) for a, b in contacts
-                 if (self.owner[a] is s and self.owner[b] in before)
-                 or (self.owner[b] is s and self.owner[a] in before)),
-                None,
-            )  # fmt: skip
-            own = next((m for c in contacts for m in c if self.owner[m] is s), None)
-            gap = 0.0 if i == 0 else 24.0 if not touch else 46.0 if frozenset(touch) in fishhooks else 34.0
+        for i, s in enumerate(self.line):
+            mates = [
+                pair for a, b in contacts for pair in ((a, b), (b, a))
+                if self.owner[pair[1]] is s and self.owner[pair[0]] in self.line
+            ]  # fmt: skip
+            if i and self.step:
+                touch = any(self.owner[a] in self.line[:i] for a, _ in mates)
+                gap = 24.0 if not touch else 46.0 if fishhooks else 34.0
+                self.texts.append(_text_label([("+", "normal")], x + gap / 2, 0.35 * 12, 12, "plus"))
+                x += gap
+            elif i:
+                x += GAP
+            if self.minus:
+                width = text_width(DASH, 12)
+                self.texts.append(_text_label([(DASH, "normal")], x + width / 2, 0.275 * 12, 12, "minus"))
+                x += width + (8 if self.show_all else 3)  # room for a lone pair
             heights = [p[1] for p in s.pos.values()]
-            dy = -(min(heights) + max(heights)) / 2  # charges must not push a label off the line
-            if touch:
-                dy = self.owner[touch[0]].pos[touch[0]][1] - s.pos[touch[1]][1]
-            elif own:
-                dy = -s.pos[own][1]
-            s.shift(np.array([x + gap - box[0], dy]))
-            if i:
-                self.plus.append(_text_label([("+", "normal")], x + gap / 2, 0.35 * 12, 12, "plus"))
+            # Charges must not push a label off the line. Atoms that react side by side are level.
+            middle = s.pos[mates[0][1]][1] if mates else (min(heights) + max(heights)) / 2
+            s.shift(np.array([x - s.box()[0], -middle]))
             x = s.box()[2]
+        if not self.step:
+            return
+        widths = [s.box()[2] - s.box()[0] for s in self.above]
+        entering = sum(widths) + GAP * (len(widths) - 1)
+        conditions = [style_formula(t) for t in self._conditions()]
+        needed = [entering, _wide(self.leaving) if self.leaving else 0]
+        needed += [_styled_width(line, TEXT) for line in conditions]
+        length = max(42.0, max(needed) + 8)
+        self.shaft = (x + GAP, x + GAP + length)
+        centre = x + GAP + length / 2
+        x = centre - entering / 2
+        # The conditions stand directly on the arrow, the molecules above them.
+        base = -5.5
+        for line in reversed(conditions):
+            self.texts.append(_text_label(line, centre, base, TEXT, "condition"))
+            base -= 10
+        room = -base + 1 if conditions else CLEAR
+        for s, width in zip(self.above, widths):
+            box = s.box()
+            s.shift(np.array([x - box[0], -room - box[3]]))
+            x += width + GAP
+        if self.leaving:
+            box = self.leaving.extent()
+            self.leaving.shift(np.array([centre - (box[0] + box[2]) / 2, CLEAR - box[1]]))
+
+    def _conditions(self):
+        """Lines of text at the arrow without molecules that are drawn there anyway."""
+        drawn = [s.mol for s in self.above + (self.leaving.line if self.leaving else [])]
+        texts = [without_repeats(text, drawn) for text in (self.step.above, self.step.below)]
+        return [line for text in texts for line in _balanced(text, 90, TEXT)]
+
+    def _write_name(self):
+        x0, x1 = self.shaft
+        over = [s.box() for s in self.above] + self._curve_boxes(x0)
+        over += [b for label in self.texts if label.kind == "condition" for b in label.boxes]
+        base = min([b[1] - 4 for b in over] + [-7.5])
+        for line in reversed(_balanced(self.step.label, max(78, x1 - x0 - 8), TEXT, True)):
+            self.texts.append(_text_label(style_name(line), (x0 + x1) / 2, base, TEXT, "step-label", True))
+            base -= 10
+
+    def _number(self, s, baseline):
+        box = s.box()
+        return _text_label([(s.number, "normal")], (box[0] + box[2]) / 2, baseline, FONT, "number", True)
+
+    def shift(self, delta):
+        """Move everything; only used for `leaving`, which has no curved arrows."""
+        for s in self.species:
+            s.shift(delta)
+        self.dots = [(m, [p + delta for p in points]) for m, points in self.dots]
+        for label in self.texts:
+            _shift_label(label, *delta)
 
     # --- curved arrows and dots
 
     def _route(self):
         self.boxes = [b for s in self.species for l in s.labels.values() for b in l.boxes]
-        self.boxes += [b for p in self.plus for b in p.boxes]
+        self.boxes += [b for label in self.texts for b in label.boxes]
+        if self.shaft:
+            self.boxes.append((self.shaft[0], -2.5, self.shaft[1], 2.5))
         self.bonds = {}
         for s in self.species:
             for bond in _scene_bonds(s):
@@ -1022,8 +1188,8 @@ class StateLayout:
             middle = pa + u * (t0 + math.hypot(*(pb - pa)) - t1) / 2
             supplier = pa if a in arrow.source else pb
             back = _unit(supplier - middle)
-            if self.owner[a] is not self.owner[b]:  # meet above the plus sign
-                for tilt in (0.3, 0.7, 1.2, 2.0):
+            if {self.owner[a], self.owner[b]} <= set(self.line) and self.owner[a] is not self.owner[b]:
+                for tilt in (0.3, 0.7, 1.2, 2.0):  # meet above the plus sign
                     out.append((middle + back * 2.2 - [0, 8.5], _unit(back * tilt - [0, 1]), 0.0))
                 return out
             for k in (1, -1):
@@ -1080,7 +1246,7 @@ class StateLayout:
         far1 = np.linalg.norm(pts - pts[:, -1:], axis=-1) > 1.5
         for key, (s, bond) in self.bonds.items():
             d = _segment_distance(pts, s.pos[bond.begin], s.pos[bond.end])
-            reach = 1.6 + (DOUBLE_GAP * 0.6 if bond.order > 1 else 0)
+            reach = 2.2 + (DOUBLE_GAP * 0.6 if bond.order > 1 else 0)
             hit = d < reach
             if key == frozenset(arrow.source):
                 hit &= far0
@@ -1114,62 +1280,96 @@ class StateLayout:
         bend = np.abs(np.diff(heading, axis=1))
         sizes = np.linalg.norm(steps, axis=-1)
         tight = bend / np.maximum((sizes[:, 1:] + sizes[:, :-1]) / 2, 0.05)
-        cost += 3.0 * np.maximum(0, tight.max(axis=1) * np.maximum(chord, 8) - np.where(chord < 12, 4.5, 2.8))
+        cost += 3.0 * np.maximum(0, tight.max(axis=1) * np.maximum(chord, 8) - np.where(chord < 12, 4.5, np.where(chord < 30, 2.8, 2.0)))
         cost += 1.5 * np.maximum(0, bend.sum(axis=1) - 3.6)
         return cost
 
     # --- result
 
-    def extent(self):
-        boxes = [s.box() for s in self.species] + [b for p in self.plus for b in p.boxes]
+    def _curve_boxes(self, right_of=-math.inf):
+        boxes = []
         for curve in self.curves:
             pts = _samples(curve[None])[0]
-            boxes.append((*(pts.min(axis=0) - 2), *(pts.max(axis=0) + 2)))
+            pts = pts[pts[:, 0] > right_of]
+            if len(pts):
+                boxes.append((*(pts.min(axis=0) - 2), *(pts.max(axis=0) + 2)))
+        return boxes
+
+    def extent(self):
+        boxes = [s.box() for s in self.species] + self._curve_boxes()
+        boxes += [b for label in self.texts for b in label.boxes]
         for _, points in self.dots:
             boxes += [(p[0] - DOT, p[1] - DOT, p[0] + DOT, p[1] + DOT) for p in points]
+        if self.shaft:
+            boxes.append((self.shaft[0], -4, self.shaft[1], 4))
+        if self.leaving:
+            boxes.append(self.leaving.extent())
         return _union(boxes)
-
-    def level(self):
-        """Height of the reaction arrow: the line of the contacts and plus signs."""
-        return 0.0
 
     def positions(self):
         return {m: s.pos[m].copy() for s in self.species for m in s.maps}
 
     def number_line(self):
-        """Lowest point of the drawing if a compound number goes below it."""
-        return self.extent()[3] if any(s.number for s in self.species) else None
+        """Lowest point above the compound numbers of this state, None if it has none."""
+        if not any(s.number for s in self.species):
+            return None
+        right = self.shaft[0] if self.shaft else math.inf
+        low = [s.box()[3] for s in self.line]
+        low += [b[3] for b in self._curve_boxes() if b[0] < right]
+        low += [p[1] + DOT for m, points in self.dots if self.owner[m] in self.line for p in points]
+        if self.leaving and any(s.number for s in self.above):
+            low.append(self.leaving.extent()[3])
+        return max(low)
 
-    def emit(self, scene, delta, number_line):
+    def emit(self, scene, delta, number_line=None):
+        index = {}
+        if number_line is not None:
+            for s in self.species:
+                if s.number:
+                    self.texts.append(self._number(s, number_line))
         for s in self.species:
             s.shift(delta)
-            if s.number:
-                box = s.box()
-                scene.texts.append(
-                    _text_label(
-                        [(s.number, "normal")], (box[0] + box[2]) / 2, number_line, FONT, "number",
-                        True, self.number,
-                    )
-                )  # fmt: skip
-            atoms = [
-                SceneAtom(
-                    m, s.element(m), *map(float, s.pos[m]), int(s.state.charge(m)),
-                    s.state.hydrogens[m], int(s.state.nonbonding[m]) % 2, s.labels.get(m),
-                )
-                for m in s.maps
-            ]  # fmt: skip
-            scene.molecules.append(SceneMolecule(atoms, _scene_bonds(s), self.number))
-        for label in self.plus:
+            index[id(s)] = len(scene.molecules)
+            scene.molecules.append(SceneMolecule(_scene_atoms(s), _scene_bonds(s), self.number))
+        for label in self.texts:
             _shift_label(label, *delta)
             label.step = self.number
             scene.texts.append(label)
         for m, points in self.dots:
-            line = len(points) == 2 and self.owner[m].pair_gap == PAIR_LINE
-            scene.dots.append(
-                Dots(m, [tuple(map(float, p + delta)) for p in points], self.number, line)
-            )
+            s = self.owner[m]
+            line = len(points) == 2 and s.pair_gap == PAIR_LINE
+            points = [tuple(map(float, p + delta)) for p in points]
+            scene.dots.append(Dots(m, points, self.number, index[id(s)], line))
         for i, (arrow, curve) in enumerate(zip(self.arrows, self.curves), 1):
             scene.curved.append(_finish_curve(curve + delta, arrow.electrons, self.number, i))
+        if self.shaft:
+            x0, x1 = (x + delta[0] for x in self.shaft)
+            scene.arrows.append(_reaction_arrow(self.step.type, x0, x1, delta[1], self.number))
+        if self.leaving:
+            own = self.leaving.number_line()
+            self.leaving.emit(scene, delta, own + 3 + CAP * FONT if own is not None else None)
+
+
+def _scene_atoms(species):
+    state, short = species.state, species.short
+
+    def atom(m, position, label=None):
+        charge, hydrogens = int(state.charge(m)), state.hydrogens[m]
+        radical = int(state.nonbonding[m]) % 2
+        return SceneAtom(m, species.element(m), *map(float, position), charge, hydrogens, radical, label)
+
+    atoms = [atom(m, species.pos[m], species.labels.get(m)) for m in species.maps]
+    for core in atoms:
+        if core.map != short.core or not short.hidden:
+            continue
+        origin = species.pos[core.map] - species.offsets[core.map]
+        core.hidden = [atom(m, origin + species.offsets[m]) for m in species.every if m in short.hidden]
+        inside = short.hidden | {core.map}
+        core.hidden_bonds = [
+            SceneBond(*sorted(pair), int(order)) for pair, order in state.bonds.items()
+            if pair <= inside
+        ]  # fmt: skip
+    return atoms
 
 
 _T = np.linspace(0, 1, 25)
@@ -1234,86 +1434,170 @@ def _big_head(tip, u, kind="full"):
 # Reaction arrows
 
 
-class ArrowLayout:
-    def __init__(self, number, step, show_name):
-        self.number, self.step = number, step
-        self.above = [style_formula(t) for t in _balanced(step.above, 90, TEXT)]
-        self.below = [style_formula(t) for t in _balanced(step.below, 90, TEXT)]
-        self.name = [style_name(t) for t in _balanced(step.label if show_name else "", 78, TEXT, True)]
-        widths = [_styled_width(t, TEXT) for t in self.above + self.below]
-        widths += [_styled_width(t, TEXT, True) for t in self.name]
-        self.width = max([42.0] + [w + 8 for w in widths])
-        self.up = 6 + 10 * (len(self.above) + len(self.name)) + (2 if self.name else 0)
-        self.down = 6 + 10 * len(self.below)
-
-    def emit(self, scene, x, y):
-        x0, x1 = x, x + self.width
-        u, v = np.array([1.0, 0.0]), np.array([-1.0, 0.0])
-        kind = self.step.type
-        if kind == "equilibrium":
-            g = 0.9
-            lines = [(x0, y - g, x1 - 1, y - g), (x0 + 1, y + g, x1, y + g)]
-            heads = [_big_head(np.array([x1, y - g]), u, "left"), _big_head(np.array([x0, y + g]), v, "left")]
-        elif kind == "resonance":
-            lines = [(x0 + 7, y, x1 - 7, y)]
-            heads = [_big_head(np.array([x1, y]), u), _big_head(np.array([x0, y]), v)]
-        else:
-            lines, heads = [(x0, y, x1 - 7, y)], [_big_head(np.array([x1, y]), u)]
-        scene.arrows.append(ReactionArrow(kind, lines, heads, (x0, y), (x1, y), self.number))
-        centre, base = (x0 + x1) / 2, y - 5.5
-        for styled in reversed(self.above):
-            scene.texts.append(_text_label(styled, centre, base, TEXT, "condition", step=self.number))
-            base -= 10
-        base -= 2
-        for styled in reversed(self.name):
-            scene.texts.append(_text_label(styled, centre, base, TEXT, "step-label", True, self.number))
-            base -= 10
-        base = y + 5.5 + CAP * TEXT
-        for styled in self.below:
-            scene.texts.append(_text_label(styled, centre, base, TEXT, "condition", step=self.number))
-            base += 10
+def _reaction_arrow(kind, x0, x1, y, number):
+    u, v = np.array([1.0, 0.0]), np.array([-1.0, 0.0])
+    if kind == "equilibrium":
+        g = 0.9
+        lines = [(x0, y - g, x1 - 1, y - g), (x0 + 1, y + g, x1, y + g)]
+        heads = [_big_head(np.array([x1, y - g]), u, "left"), _big_head(np.array([x0, y + g]), v, "left")]
+    elif kind == "resonance":
+        lines = [(x0 + 7, y, x1 - 7, y)]
+        heads = [_big_head(np.array([x1, y]), u), _big_head(np.array([x0, y]), v)]
+    else:
+        lines, heads = [(x0, y, x1 - 7, y)], [_big_head(np.array([x1, y]), u)]
+    return ReactionArrow(kind, lines, heads, (x0, y), (x1, y), number)
 
 
 # --------------------------------------------------------------------------
 # Page
 
 
+def parts(mechanism: Mechanism) -> list[Mechanism]:
+    """Split before each step with `new_part`; every part has its own molecule on the line."""
+    groups = []
+    for step in mechanism.steps:
+        if step.new_part or not groups:
+            groups.append([])
+        groups[-1].append(step)
+    return [replace(mechanism, steps=steps) for steps in groups]
+
+
+def on_one_line(mechanism: Mechanism) -> bool:
+    """A single step with nothing at its arrow is easiest to read as A + B -> C."""
+    if len(mechanism.steps) > 1:
+        return False
+    (step,) = mechanism.steps
+    return len(step.products) == 1 and not step.above and not step.below
+
+
+def molecules_at_arrow(step, main, kept):
+    """SMILES of the molecules above and below the reaction arrow of a step.
+
+    A molecule that comes out unchanged is only shown above.
+    """
+    def plain(smiles):
+        return Chem.MolToSmiles(parse_species(smiles))
+
+    entering = [s for i, s in enumerate(step.reactants) if i != main]
+    present = {plain(s) for s in entering}
+    going = [s for i, s in enumerate(step.products) if i != (kept or 0) and plain(s) not in present]
+    return entering, going
+
+
+def main_line(mechanism: Mechanism) -> list[tuple]:
+    """The molecule on the line for each state, as (reactant index, product index).
+
+    Followed backwards from the first product of the last step: the reactant that gives
+    most atoms to it, then the product of the step before that turns into that
+    reactant, and so on. A reactant made in the step before goes first, so that the line
+    does not break; its product index is None if there is no such reactant.
+    """
+    def weights(smiles):
+        # A heavy atom always counts more than any number of hydrogens.
+        return Counter({a.GetAtomMapNum(): 1000 if a.GetAtomicNum() > 1 else 1 for a in parse_species(smiles).GetAtoms()})
+
+    def shared(one, two):
+        return sum((one & two).values())
+
+    final = weights(mechanism.steps[-1].products[0])
+    chosen, target = [], 0
+    for i in reversed(range(len(mechanism.steps))):
+        step = mechanism.steps[i]
+        aim = weights(step.products[target if target is not None else 0])
+        made = [weights(s) for s in mechanism.steps[i - 1].products] if i else []
+        reactants = [weights(s) for s in step.reactants]
+        carried = [max((shared(r, m) for m in made), default=0) >= 1000 for r in reactants]
+        best = max(
+            range(len(reactants)),
+            key=lambda k: (
+                carried[k], shared(reactants[k], final), shared(reactants[k], aim),
+                sum(reactants[k].values()), -k,
+            ),  # fmt: skip
+        )
+        chosen.append((best, target))
+        links = [shared(reactants[best], m) for m in made]
+        target = links.index(max(links)) if carried[best] else None
+    return chosen[::-1]
+
+
+def _ahead(mechanism, index):
+    """Atoms that form a bond to a reagent in the step after a run of resonance steps."""
+    if mechanism.steps[index].type != "resonance":
+        return []
+    for step in mechanism.steps[index:]:
+        if step.type != "resonance":
+            return [m for a in step.arrows if a.target_kind == "new_bond" for m in a.target]
+    return []
+
+
+def _rows(states):
+    """Break into as few rows as fit on the page, of similar width.
+
+    A row ends with a reaction arrow, so that curved arrows never cross a line break.
+    """
+    widths = [_wide(state) for state in states]
+
+    def split(limit):
+        rows, width = [[]], 0.0
+        for state, w in zip(states, widths):
+            if rows[-1] and width + GAP + w > limit:
+                rows.append([])
+            width = w if not rows[-1] else width + GAP + w
+            rows[-1].append(state)
+        return rows
+
+    best, limit = split(ROW_WIDTH), ROW_WIDTH
+    while len(best) > 1 and limit > max(widths) + 6:
+        limit -= 6
+        trial = split(limit)
+        if len(trial) > len(best):
+            break
+        best = trial
+    return best
+
+
 def layout_for_chemdraw(mechanism: Mechanism) -> Scene:
-    """ChemDraw files have circled charges and no lone pairs."""
-    return layout(replace(mechanism, lone_pair_style="none"), circled=True)
+    """ChemDraw files never have lone pairs."""
+    return layout(replace(mechanism, lone_pair_style="none"))
 
 
-def layout(mechanism: Mechanism, circled=False) -> Scene:
+def layout(mechanism: Mechanism) -> Scene:
     numbers = match_compounds(mechanism)[0]
-
-    def make(smiles):
-        return Species(smiles, pair_gap, circled, numbers.get(smiles, ""))
-
     show_all = mechanism.show_lone_pairs == "all"
     pair_gap = {"lines": PAIR_LINE, "dots": PAIR_GAP, "none": None}[mechanism.lone_pair_style]
-    states, previous, groups, made = [], {}, [], []
-    for number, step in enumerate(mechanism.steps, 1):
-        species = [make(s) for s in step.reactants]
-        used = {m for s in species for m in s.maps}
-        # By-products that the next step does not use are still shown, once.
-        species += [make(s) for s in made if not used & set(Species(s).maps)]
-        state = StateLayout(number, species, previous, groups, step.arrows, show_all)
-        states.append(state)
-        previous, made = state.positions(), step.products
-        groups = [s.key for s in species]
-    states.append(StateLayout(len(mechanism.steps) + 1, [make(s) for s in made], previous, groups, [], show_all))
-    arrows = [ArrowLayout(i, step, mechanism.show_step_names) for i, step in enumerate(mechanism.steps, 1)]
 
-    gap = 12.0
-    rows, width = [[states[0]]], _wide(states[0])
-    for arrow, state in zip(arrows, states[1:]):
-        extra = gap + arrow.width + gap + _wide(state)
-        if width + extra > ROW_WIDTH:
-            rows.append([])
-            width = -gap
-        rows[-1] += [arrow, state]
-        width += extra
+    def make(smiles, touched=None):
+        return Species(smiles, pair_gap, numbers.get(smiles, ""), touched)
 
+    def states_of(part, first):
+        states, previous, groups, unused = [], {}, [], []
+        for number, (step, (main, kept)) in enumerate(zip(part.steps, main_line(part)), first):
+            touched = {m for a in step.arrows for m in (*a.source, *a.target)}
+            entering, going = molecules_at_arrow(step, main, kept)
+            line = [make(step.reactants[main]), *(make(s) for s in unused)]
+            if on_one_line(mechanism):
+                line, entering = [make(s) for s in step.reactants], []
+            state = StateLayout(
+                number, line, previous, groups, show_all, step, [make(s, touched) for s in entering],
+                [make(s, set()) for s in going], mechanism.show_step_names,
+                number > first and part.steps[number - first - 1].type == "resonance",
+                _ahead(part, number - first),
+            )  # fmt: skip
+            states.append(state)
+            previous, groups = state.positions(), [s.key for s in state.species]
+            # If the next step starts from something else, the product is still shown there.
+            unused = [step.products[0]] if kept is None else []
+        final = StateLayout(
+            first + len(part.steps), [make(part.steps[-1].products[0])], previous, groups, show_all,
+            resonance=part.steps[-1].type == "resonance",
+        )  # fmt: skip
+        return [*states, final]
+
+    rows, part_starts, first = [], set(), 1
+    for part in parts(mechanism):
+        part_starts.add(len(rows))
+        rows += _rows(states_of(part, first))
+        first += len(part.steps)
     scene = Scene(title=mechanism.title)
     y = MARGIN
     if mechanism.title and mechanism.show_title:
@@ -1322,25 +1606,21 @@ def layout(mechanism: Mechanism, circled=False) -> Scene:
         scene.texts.append(_text_label(styled, MARGIN + w / 2, y + CAP * 12, 12, "title", True))
         scene.width = MARGIN + w
         y += 12 + 14
-    for row in rows:
-        up = max(i.up if isinstance(i, ArrowLayout) else i.level() - i.extent()[1] for i in row)
-        down = max(i.down if isinstance(i, ArrowLayout) else i.extent()[3] - i.level() for i in row)
-        axis, x = y + up, MARGIN
+    for index, row in enumerate(rows):
+        if index and index in part_starts:
+            y += PART
+        boxes = [state.extent() for state in row]
+        axis, x = y - min(b[1] for b in boxes), MARGIN
+        down = max(b[3] for b in boxes)
         # The numbers of a row stand on one line below its molecules.
-        lines = [i.number_line() for i in row if isinstance(i, StateLayout)]
-        lines = [line for line in lines if line is not None]
-        number_line = max(lines, default=0) + 5 + CAP * FONT
+        lines = [line for line in (state.number_line() for state in row) if line is not None]
+        number_line = max(lines) + 5 + CAP * FONT if lines else None
         if lines:
             down = max(down, number_line)
-        for item in row:
-            if isinstance(item, ArrowLayout):
-                item.emit(scene, x, axis)
-                x += item.width + gap
-            else:
-                box = item.extent()
-                item.emit(scene, np.array([x - box[0], axis - item.level()]), axis + number_line)
-                x += box[2] - box[0] + gap
-        scene.width = max(scene.width, x - gap)
+        for state, box in zip(row, boxes):
+            state.emit(scene, np.array([x - box[0], axis]), number_line)
+            x += box[2] - box[0] + GAP
+        scene.width = max(scene.width, x - GAP)
         y = axis + down + 26
     scene.width += MARGIN
     scene.height = y - 26 + MARGIN

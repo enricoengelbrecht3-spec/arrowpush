@@ -32,6 +32,7 @@
     },
     {
       "label": "Electrophilic attack",
+      "new_part": true,
       "type": "forward",
       "reactants": [
         "[CH:11]1=[CH:12][CH:13]=[CH:14][CH:15]=[CH:16]1",

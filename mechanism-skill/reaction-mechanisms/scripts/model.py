@@ -40,6 +40,7 @@ class Step:
     label: str = ""
     above: str = ""
     below: str = ""
+    new_part: bool = False  # start again with another molecule on the line
 
 
 @dataclass
@@ -47,7 +48,7 @@ class Mechanism:
     steps: list[Step] = field(default_factory=list)
     title: str = ""
     show_lone_pairs: str = "arrows"
-    lone_pair_style: str = "lines"
+    lone_pair_style: str = "none"
     show_title: bool = False
     show_step_names: bool = False
     compounds: dict[str, str] = field(default_factory=dict)  # number -> plain SMILES
@@ -85,7 +86,8 @@ def from_dict(data) -> Mechanism:
             f"Top level: 'show_lone_pairs' must be one of {', '.join(LONE_PAIR_OPTIONS)}, "
             f"got {pairs!r}"
         )
-    style = data.get("lone_pair_style", "lines")
+    # Asking for all lone pairs is asking to see them.
+    style = data.get("lone_pair_style", "lines" if pairs == "all" else "none")
     if style not in LONE_PAIR_STYLES:
         errors.append(
             f"Top level: 'lone_pair_style' must be one of {', '.join(LONE_PAIR_STYLES)}, got {style!r}"
@@ -120,7 +122,7 @@ def _step(raw, where, errors):
         errors.append(f"{where}: must be an object")
         return None
     _unknown_keys(
-        raw, {"label", "type", "reactants", "arrows", "products", "conditions"}, where, errors
+        raw, {"label", "type", "reactants", "arrows", "products", "conditions", "new_part"}, where, errors
     )
     kind = raw.get("type", "forward")
     if kind not in STEP_TYPES:
@@ -145,6 +147,9 @@ def _step(raw, where, errors):
             arrow = _arrow(item, f"{where}, arrow {number}", errors)
             if arrow:
                 arrows.append(arrow)
+    new_part = raw.get("new_part", False)
+    if not isinstance(new_part, bool):
+        errors.append(f"{where}: 'new_part' must be true or false, got {new_part!r}")
     conditions = raw.get("conditions", {})
     if not isinstance(conditions, dict):
         errors.append(f"{where}: 'conditions' must be an object with 'above' and/or 'below'")
@@ -158,6 +163,7 @@ def _step(raw, where, errors):
         _text(raw, "label", where, errors),
         _text(conditions, "above", f"{where}, conditions", errors),
         _text(conditions, "below", f"{where}, conditions", errors),
+        new_part,
     )
 
 
