@@ -1,7 +1,7 @@
 """Check and draw reaction mechanisms.
 
 python mechanism.py check  in.json
-python mechanism.py render in.json -o out.svg [--cdxml out.cdxml]
+python mechanism.py render in.json -o out.svg [--png out.png] [--cdxml out.cdxml]
 """
 
 from __future__ import annotations
@@ -49,9 +49,17 @@ def main(argv=None):
     sub.add_argument("input")
     sub.add_argument("-o", "--output", required=True, metavar="OUT.svg")
     sub.add_argument("--cdxml", metavar="OUT.cdxml", help="also write an editable ChemDraw file")
+    sub.add_argument("--png", metavar="OUT.png", help="also write a PNG (needs resvg-py)")
     sub.add_argument("--transparent", action="store_true", help="no white background")
     sub.add_argument("--red", action="store_true", help="red curved arrows in the SVG")
     args = parser.parse_args(argv)
+
+    if getattr(args, "png", None):
+        try:
+            import resvg_py
+        except ImportError:
+            print("ERROR    --png needs resvg-py: python -m pip install resvg-py", file=sys.stderr)
+            return 1
 
     mechanism = check(args.input)
     if mechanism is None:
@@ -65,15 +73,19 @@ def main(argv=None):
 
     scene = layout(mechanism)
     files = {args.output: to_svg(scene, args.transparent, args.red)}
+    if args.png:
+        svg = files[args.output]
+        background = None if args.transparent else "#ffffff"
+        files[args.png] = bytes(resvg_py.svg_to_bytes(svg_string=svg, zoom=3, background=background))
     if args.cdxml:
         from to_cdxml import to_cdxml
 
         same = mechanism.lone_pair_style == "none"
         files[args.cdxml] = to_cdxml(scene if same else layout_for_chemdraw(mechanism))
-    for path, text in files.items():
+    for path, content in files.items():
         try:
-            with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(text)
+            with open(path, "wb") as handle:
+                handle.write(content if isinstance(content, bytes) else content.encode("utf-8"))
         except OSError as exc:
             print(f"ERROR    Cannot write {path}: {exc.strerror}", file=sys.stderr)
             return 1

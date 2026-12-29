@@ -1061,7 +1061,9 @@ class StateLayout:
         chosen = [None] * len(self.arrows)
         slots = {m: () for m in pairs}
         used = {}
+        self.fixed = {}  # costs that stay the same in every round
         for round_ in range(3):
+            before = (list(chosen), dict(used), dict(slots))
             for i, arrow in enumerate(self.arrows):
                 used.pop(i, None)
                 chosen[i] = None
@@ -1082,11 +1084,16 @@ class StateLayout:
                 costs = _slot_costs(self.owner[m], m, 2, obstacles)
                 count = max(count, len(fixed))
                 slots[m] = _fill_slots(costs, count, fixed)[1]
+            if round_ and used == before[1] and slots == before[2] and all(
+                np.array_equal(a, b) for a, b in zip(chosen, before[0])
+            ):
+                break  # nothing moved, another round would give the same
         for m, ks in slots.items():
             for k in () if self.owner[m].hide_pairs else ks:
                 self.dots.append((m, _pair_points(self.owner[m], m, _ANGLES[k])))
         self.dots += [(m, p) for m, p in self.single_at.items()]
         self.curves = chosen
+        self.fixed = {}  # large arrays, no longer needed
 
     def _middle(self, pair):
         a, b = pair
@@ -1234,6 +1241,25 @@ class StateLayout:
         return curves[i], slot[i]
 
     def _curve_costs(self, curves, arrow, others, dots):
+        key = (arrow, curves.tobytes())
+        if key not in self.fixed:
+            self.fixed[key] = self._fixed_costs(curves, arrow)
+        pts, weight, fixed = self.fixed[key]
+        cost = fixed.copy()
+        for dot in dots:
+            cost += 1.5 * ((np.linalg.norm(pts - dot, axis=-1) < 2.4) * weight).sum(axis=1)
+        for curve in others:
+            line = _samples(curve[None])[0]
+            near = np.zeros(pts.shape[:2], bool)
+            x, y = pts[..., 0], pts[..., 1]
+            for px, py in line:
+                near |= (x - px) ** 2 + (y - py) ** 2 < 2.6**2
+            cost += 1.2 * (near * weight).sum(axis=1)
+            cost += 6.0 * (np.linalg.norm(pts[:, -1] - curve[3], axis=-1) < 4.0) * (arrow.electrons == 2)
+        return cost
+
+    def _fixed_costs(self, curves, arrow):
+        """The part of the costs that other arrows and dots do not change."""
         pts = _samples(curves)  # (n, samples, 2)
         weight = np.ones(pts.shape[1])
         weight[-7:] = 2.0  # the head needs the most room
@@ -1254,13 +1280,6 @@ class StateLayout:
                 hit &= far1
             cost += 0.9 * (hit * weight).sum(axis=1)
             cost += 7.0 * _crosses(pts[:, 1:-1], s.pos[bond.begin], s.pos[bond.end])
-        for dot in dots:
-            cost += 1.5 * ((np.linalg.norm(pts - dot, axis=-1) < 2.4) * weight).sum(axis=1)
-        for curve in others:
-            line = _samples(curve[None])[0]
-            d = np.linalg.norm(pts[:, :, None] - line[None, None], axis=-1)
-            cost += 1.2 * ((d.min(axis=2) < 2.6) * weight).sum(axis=1)
-            cost += 6.0 * (np.linalg.norm(pts[:, -1] - curve[3], axis=-1) < 4.0) * (arrow.electrons == 2)
         steps = np.diff(pts, axis=1)
         length = np.linalg.norm(steps, axis=-1).sum(axis=1)
         chord = np.linalg.norm(curves[:, 3] - curves[:, 0], axis=-1)
@@ -1282,7 +1301,7 @@ class StateLayout:
         tight = bend / np.maximum((sizes[:, 1:] + sizes[:, :-1]) / 2, 0.05)
         cost += 3.0 * np.maximum(0, tight.max(axis=1) * np.maximum(chord, 8) - np.where(chord < 12, 4.5, np.where(chord < 30, 2.8, 2.0)))
         cost += 1.5 * np.maximum(0, bend.sum(axis=1) - 3.6)
-        return cost
+        return pts, weight, cost
 
     # --- result
 

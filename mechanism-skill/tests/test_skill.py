@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from conftest import ROOT
+from mechanism import main
 from model import from_dict
 from validate import validate
 
@@ -41,12 +42,34 @@ def test_format_example_is_valid():
     assert validate(from_dict(data)).ok
 
 
-def test_only_rdkit_and_the_standard_library_are_imported():
-    allowed = {"rdkit", "numpy", *sys.stdlib_module_names}
+def test_only_known_packages_are_imported():
+    allowed = {"rdkit", "numpy", "resvg_py", *sys.stdlib_module_names}
     allowed |= {p.stem for p in (SKILL / "scripts").glob("*.py")}
     for path in (SKILL / "scripts").glob("*.py"):
         found = re.findall(r"^\s*(?:from|import) (\w+)", path.read_text(encoding="utf-8"), re.M)
         assert set(found) <= allowed, path.name
+
+
+def test_manifests_agree():
+    plugin = json.loads((SKILL / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((ROOT.parent / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    entry = market["plugins"][0]
+    assert plugin["name"] == entry["name"] == SKILL.name
+    assert plugin["description"] == entry["description"]
+    assert (ROOT.parent / entry["source"]).resolve() == SKILL
+    assert f'version = "{plugin["version"]}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_png(tmp_path, monkeypatch, capsys):
+    svg, png = tmp_path / "a.svg", tmp_path / "a.png"
+    command = ["render", str(SKILL / "examples" / "sn2.json"), "-o", str(svg), "--png", str(png)]
+    assert main(command) == 0
+    assert png.read_bytes().startswith(b"\x89PNG")
+    svg.unlink()
+    monkeypatch.setitem(sys.modules, "resvg_py", None)  # not installed
+    assert main(command) == 1
+    assert "pip install resvg-py" in capsys.readouterr().err
+    assert not svg.exists()
 
 
 @pytest.fixture(scope="module")
@@ -59,8 +82,9 @@ def unpacked(tmp_path_factory):
 
 def test_zip_works_on_its_own(unpacked):
     names = {p.relative_to(unpacked).parts[0] for p in unpacked.iterdir()}
-    assert names == {"skill.zip", "reaction-mechanisms"}
-    skill = unpacked / "reaction-mechanisms"
+    assert names == {"skill.zip", ".claude-plugin", "skills"}
+    skill = unpacked / "skills" / "reaction-mechanisms"
+    assert (skill / "SKILL.md").is_file()
     assert not list(skill.rglob("__pycache__"))
     for command in (["check", "examples/e1.json"], ["render", "examples/sn2.json", "-o", str(unpacked / "a.svg")]):
         run = subprocess.run(

@@ -1,0 +1,12 @@
+{
+  "name": "arrowpush",
+  "description": "Organic reaction mechanisms with checked electron-pushing arrows",
+  "owner": {"name": "enricoengelbrecht3-spec"},
+  "plugins": [
+    {
+      "name": "reaction-mechanisms",
+      "source": "./mechanism-skill/reaction-mechanisms",
+      "description": "Draws organic reaction mechanisms with checked electron-pushing arrows, as SVG and ChemDraw files."
+    }
+  ]
+}

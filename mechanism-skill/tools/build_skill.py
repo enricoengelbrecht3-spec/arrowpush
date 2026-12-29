@@ -1,4 +1,7 @@
-"""Pack the skill folder into dist/reaction-mechanisms.zip."""
+"""Pack the plugin into dist/reaction-mechanisms.zip.
+
+The zip has the usual plugin layout: .claude-plugin/plugin.json and skills/reaction-mechanisms/.
+"""
 
 import zipfile
 from pathlib import Path
@@ -12,7 +15,10 @@ def build(target=ROOT / "dist" / "reaction-mechanisms.zip"):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(SKILL.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts and not path.name.startswith("."):
-                archive.write(path, path.relative_to(ROOT).as_posix())
+                inside = path.relative_to(SKILL)
+                if inside.parts[0] != ".claude-plugin":
+                    inside = Path("skills", SKILL.name, inside)
+                archive.write(path, inside.as_posix())
     return target
 
 

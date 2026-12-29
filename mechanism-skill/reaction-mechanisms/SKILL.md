@@ -22,8 +22,8 @@ working or output folder, not in here.
 
 ## Workflow
 
-1. **Check RDKit.** `python -c "import rdkit"`. If that fails:
-   `python -m pip install rdkit`. Nothing else is needed.
+1. **Check the packages.** `python -c "import rdkit, resvg_py"`. If that fails:
+   `python -m pip install rdkit resvg-py`. RDKit is required, resvg-py only for `--png`.
 2. **Work out the mechanism** before writing JSON: every step, every proton
    transfer, every intermediate, and what happens to each by-product.
 3. **Write the JSON.** Read `references/format.md` first. Start from the closest file in
@@ -39,19 +39,20 @@ working or output folder, not in here.
 
    Read `references/arrow-conventions.md` if an arrow is not obvious, and for
    radicals.
-4. **Check.** `python scripts/mechanism.py check mechanism.json`
-   Each error names the step, arrow and atoms. Fix the chemistry until it passes.
+4. **Render.** `python scripts/mechanism.py render mechanism.json -o mechanism.svg --png mechanism.png`
+   This checks the mechanism first and draws nothing if it is wrong, so a separate
+   `check` is not needed. Each error names the step, arrow and atoms. Fix the chemistry
+   and render again until it passes.
    Never change the stated products just to make an error disappear: first decide
    which of the two, arrows or products, is chemically wrong. Read warnings too;
    they mark things the check cannot prove.
-5. **Render.** `python scripts/mechanism.py render mechanism.json -o mechanism.svg`
    Add `--cdxml mechanism.cdxml` only if the user asked for a ChemDraw file.
    Other options: `--transparent` (no background), `--red` (red electron arrows).
-6. **Look at the picture** before showing it. Convert the SVG to PNG if you cannot
-   view SVG. Check for overlaps and for arrows that seem to start or end at the
+5. **Look at the PNG** before showing the drawing. If resvg-py cannot be installed, leave
+   out `--png` and view the SVG. Check for overlaps and for arrows that seem to start or end at the
    wrong place. If the wrong molecule is on the line, check that the main product is
    the first product of the last step. If a step is crowded, split it.
-7. **Give the user the SVG** with a short explanation of each step, in the user's
+6. **Give the user the SVG** with a short explanation of each step, in the user's
    language. Write `title`, `label` and `conditions` in that language as well.
    The drawing shows no title and no step names, so name the steps in your text.
 
@@ -79,4 +80,4 @@ working or output folder, not in here.
   refer to several intermediates.
 - SVG and ChemDraw files look the same: black arrows and circled charges. Use `--red` only if
   the user wants coloured arrows. ChemDraw files never contain lone pairs.
-- The scripts work offline once RDKit is installed.
+- The scripts work offline once the packages are installed.

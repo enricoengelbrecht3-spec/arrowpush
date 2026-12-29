@@ -1,0 +1,7 @@
+{
+  "name": "reaction-mechanisms",
+  "version": "0.1.0",
+  "description": "Draws organic reaction mechanisms with checked electron-pushing arrows, as SVG and ChemDraw files.",
+  "author": {"name": "enricoengelbrecht3-spec"},
+  "repository": "https://github.com/enricoengelbrecht3-spec/arrowpush"
+}

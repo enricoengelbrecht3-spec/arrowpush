@@ -44,8 +44,16 @@ The skill then appears under **Your plugins**. If the menus look different, see
 
 To update the skill, build the zip again and replace the old version.
 
+In Claude Code you can install it from GitHub instead, without building anything:
+
+```
+/plugin marketplace add enricoengelbrecht3-spec/arrowpush
+/plugin install reaction-mechanisms@arrowpush
+```
+
 The skill needs Python 3.10 or newer and [RDKit](https://www.rdkit.org/). If RDKit is
-missing, the skill tells Claude to install it with pip. After that it works offline.
+missing, the skill tells Claude to install it with pip, together with
+[resvg-py](https://pypi.org/project/resvg-py/) for PNG files. After that it works offline.
 
 ## Use it in Claude
 
@@ -95,6 +103,7 @@ uv run python reaction-mechanisms/scripts/mechanism.py render in.json -o out.svg
 | Option of `render` | Meaning |
 |---|---|
 | `-o OUT.svg` | Output file, required |
+| `--png OUT.png` | Also write a PNG, needs `resvg-py` |
 | `--cdxml OUT.cdxml` | Also write a ChemDraw file |
 | `--transparent` | No white background in the SVG |
 | `--red` | Red electron arrows in the SVG |
@@ -178,9 +187,11 @@ with files from ChemDraw 25; other versions have not been tried.
 ```
 arrowpush/
 ├── README.md
+├── .claude-plugin/               marketplace.json, for installing from GitHub
 ├── docs/                         images for this README
 └── mechanism-skill/
     ├── reaction-mechanisms/      the skill; this folder goes into the zip
+    │   ├── .claude-plugin/       plugin.json with name and version
     │   ├── SKILL.md              instructions for Claude
     │   ├── references/           JSON format and arrow rules
     │   ├── examples/             example mechanisms
@@ -207,6 +218,9 @@ uv run python tools/build_skill.py   # write dist/reaction-mechanisms.zip
 
 `preview.py` writes an SVG, a PNG and a CDXML file for each example. Check important changes
 in ChemDraw itself.
+
+For a release, raise the version in `plugin.json` and `pyproject.toml`. Claude Code only offers
+an update if the version has changed.
 
 Tests cannot judge how a drawing looks. After changing the layout, look at the examples.
 To update the images in `docs/`, render the examples again with `-o ../docs/NAME.svg`.
