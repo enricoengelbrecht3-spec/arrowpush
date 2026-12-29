@@ -29,6 +29,8 @@ DOUBLE_GAP = 2.6
 BOLD = 2.0
 DOT = 0.8  # radius of an electron dot
 PAIR_GAP = 3.3  # distance between the two dots of a pair
+PAIR_LINE = 5.6  # length of a lone pair drawn as a line
+PAIR_WIDTH = 0.9
 HEAD = 4.6
 HEAD_HALF = 1.7
 ROW_WIDTH = 700.0
@@ -107,6 +109,7 @@ class Dots:
     atom: int
     points: list[tuple]
     step: int
+    line: bool = False  # draw the pair as a line between its two points
 
 
 @dataclass
@@ -312,7 +315,9 @@ def _crosses(points, a, b):
 class Species:
     """One molecule: chemistry plus its position while the state is composed."""
 
-    def __init__(self, smiles):
+    def __init__(self, smiles, pair_gap=PAIR_LINE):
+        self.pair_gap = pair_gap
+        self.paired = set()  # atoms that show their lone pairs
         self.mol = parse_species(smiles)
         self.state = State.from_mols([self.mol])
         self.maps = [a.GetAtomMapNum() for a in self.mol.GetAtoms()]
@@ -577,10 +582,12 @@ def _atom_label(species, m, side, sign, bare=False):
     if charge:
         text = (str(abs(charge)) if abs(charge) > 1 else "") + ("+" if charge > 0 else "\u2212")
         w = text_width(text, SMALL)
+        # Leave room for a lone pair line between the symbol and its charge.
+        room = 3.4 if m in species.paired and species.pair_gap == PAIR_LINE else 0.3
         if sign == "right":
-            after.append(Run(text, right + 0.3, base - 4.4, SMALL, "sup"))
+            after.append(Run(text, right + (0.3 if h and side == "right" else room), base - 4.4, SMALL, "sup"))
         elif sign == "left":
-            before.insert(0, Run(text, left - w - 0.3, base - 4.4, SMALL, "sup"))
+            before.insert(0, Run(text, left - w - (0.3 if h and side == "left" else room), base - 4.4, SMALL, "sup"))
         else:
             low = 0.29 if charge < 0 else 0.1  # ink of the sign above its baseline
             top = y - CAP * FONT / 2 - 1.5 + low * SMALL
@@ -682,15 +689,19 @@ _ANGLES = [k * math.pi / 12 for k in range(24)]
 
 
 def _pair_points(species, m, angle, count=2):
-    """Dots just outside the element symbol, across the given direction."""
+    """Two dots, or the ends of a line, just outside the element symbol."""
     p, u = species.pos[m], _polar(angle)
     symbol = [_atom_label(species, m, "right", "right", bare=True).boxes[0]]
-    v = np.array([-u[1], u[0]]) * PAIR_GAP / 2
+    v = np.array([-u[1], u[0]]) * species.pair_gap / 2
     offsets = (v, -v) if count == 2 else (v * 0,)
     r = 3.0
-    while any(_inside(p + u * r + o, symbol[0], DOT + 0.9) for o in offsets):
+    while any(_inside(p + u * r + o, symbol[0], DOT + 0.9) for o in (*offsets, v * 0)):
         r += 0.2
     return [p + u * r + o for o in offsets]
+
+
+def _with_middle(points):
+    return [*points, np.mean(points, axis=0)] if len(points) == 2 else points
 
 
 def _slot_costs(species, m, count, obstacles):
@@ -700,8 +711,11 @@ def _slot_costs(species, m, count, obstacles):
     own = species.labels[m].attached if m in species.labels else []
     others = [b for x in species.maps if x != m for b in _label_boxes(species, x)]
     for angle in _ANGLES:
-        dots = _pair_points(species, m, angle, count)
-        cost = 0.9 * (round(math.degrees(angle)) % 90 != 0)
+        dots = _with_middle(_pair_points(species, m, angle, count))
+        degrees = round(math.degrees(angle))
+        cost = 0.9 * (degrees % 90 != 0)
+        if count == 2 and species.pair_gap == PAIR_LINE:  # tilted lines look careless
+            cost = 0 if degrees % 90 == 0 else 1.5 if degrees % 45 == 0 else 5
         for n in species.neighbours[m]:
             d = species.pos[n] - p
             gap = abs((angle - math.atan2(d[1], d[0]) + math.pi) % (2 * math.pi) - math.pi)
@@ -748,8 +762,25 @@ class StateLayout:
         self.dots = []
         self.curves = []
         self.owner = {m: s for s in species for m in s.maps}
+        self.pairs = self._visible_pairs()
+        for m in self.pairs:
+            self.owner[m].paired.add(m)
         self._compose(previous, groups)
         self._route()
+
+    def _visible_pairs(self):
+        """Atom -> number of lone pairs to draw."""
+        pairs = {}
+        shown = {8, 7, 6, 9, 15, 16, 17, 34, 35, 53, 1, 5}
+        for m, s in self.owner.items():
+            n = int(s.state.nonbonding[m]) // 2
+            if n and self.show_all and s.element(m) in shown:
+                pairs[m] = n
+        for arrow in self.arrows:
+            if arrow.source_kind == "lone_pair":
+                m = arrow.source[0]
+                pairs[m] = max(1, min(4, int(self.owner[m].state.nonbonding[m]) // 2))
+        return pairs
 
     # --- molecules side by side
 
@@ -808,17 +839,8 @@ class StateLayout:
         for s in self.species:
             for bond in _scene_bonds(s):
                 self.bonds[frozenset((bond.begin, bond.end))] = (s, bond)
-        pairs = {}  # atom -> number of pairs to show
         singles = [m for m in self.owner if int(self.owner[m].state.nonbonding[m]) % 2]
-        shown = {8, 7, 6, 9, 15, 16, 17, 34, 35, 53, 1, 5}
-        for m, s in self.owner.items():
-            n = int(s.state.nonbonding[m]) // 2
-            if n and self.show_all and s.element(m) in shown:
-                pairs[m] = n
-        for arrow in self.arrows:
-            if arrow.source_kind == "lone_pair":
-                m = arrow.source[0]
-                pairs[m] = max(1, min(4, int(self.owner[m].state.nonbonding[m]) // 2))
+        pairs = self.pairs
         self.single_at = {}
         for m in singles:
             if m in pairs:
@@ -840,7 +862,7 @@ class StateLayout:
                 chosen[i] = None
                 others = [c for c in chosen if c is not None]
                 dots = [
-                    (m, p) for m, ks in slots.items() for k in ks for p in _pair_points(self.owner[m], m, _ANGLES[k])
+                    (m, p) for m, ks in slots.items() for k in ks for p in _with_middle(_pair_points(self.owner[m], m, _ANGLES[k]))
                     if arrow.source != (m,)
                 ]  # fmt: skip
                 dots += [(m, p[0]) for m, p in self.single_at.items() if arrow.source != (m,)]
@@ -1088,7 +1110,10 @@ class StateLayout:
             label.step = self.number
             scene.texts.append(label)
         for m, points in self.dots:
-            scene.dots.append(Dots(m, [tuple(map(float, p + delta)) for p in points], self.number))
+            line = len(points) == 2 and self.owner[m].pair_gap == PAIR_LINE
+            scene.dots.append(
+                Dots(m, [tuple(map(float, p + delta)) for p in points], self.number, line)
+            )
         for i, (arrow, curve) in enumerate(zip(self.arrows, self.curves), 1):
             scene.curved.append(_finish_curve(curve + delta, arrow.electrons, self.number, i))
 
@@ -1195,17 +1220,18 @@ class ArrowLayout:
 
 def layout(mechanism: Mechanism) -> Scene:
     show_all = mechanism.show_lone_pairs == "all"
+    pair_gap = PAIR_LINE if mechanism.lone_pair_style == "lines" else PAIR_GAP
     states, previous, groups, made = [], {}, [], []
     for number, step in enumerate(mechanism.steps, 1):
-        species = [Species(s) for s in step.reactants]
+        species = [Species(s, pair_gap) for s in step.reactants]
         used = {m for s in species for m in s.maps}
         # By-products that the next step does not use are still shown, once.
-        species += [Species(s) for s in made if not used & set(Species(s).maps)]
+        species += [Species(s, pair_gap) for s in made if not used & set(Species(s).maps)]
         state = StateLayout(number, species, previous, groups, step.arrows, show_all)
         states.append(state)
         previous, made = state.positions(), step.products
         groups = [s.key for s in species]
-    states.append(StateLayout(len(mechanism.steps) + 1, [Species(s) for s in made], previous, groups, [], show_all))
+    states.append(StateLayout(len(mechanism.steps) + 1, [Species(s, pair_gap) for s in made], previous, groups, [], show_all))
     arrows = [ArrowLayout(i, step) for i, step in enumerate(mechanism.steps, 1)]
 
     gap = 12.0

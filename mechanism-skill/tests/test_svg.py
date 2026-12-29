@@ -67,7 +67,8 @@ def test_curves_and_dots_stay_clear_of_labels(path):
         for p in _samples(np.array(curve.points)[None])[0]:
             assert not any(a < p[0] < c and b < p[1] < d for a, b, c, d in boxes), curve
     for dots in scene.dots:
-        for x, y in dots.points:
+        middle = tuple(np.mean(dots.points, axis=0))
+        for x, y in [*dots.points, middle]:
             assert not any(a < x < c and b < y < d for a, b, c, d in boxes), dots
 
 
@@ -227,6 +228,22 @@ def test_show_all_lone_pairs(example):
     dots = layout(from_dict(data)).dots
     # OH-: 3, Br: 3, methanol O: 2, bromide: 4
     assert len(dots) == 12
+
+
+def test_lone_pair_styles(example):
+    for style, tag in (("lines", "line"), ("dots", "circle")):
+        data = example("sn2")
+        data["lone_pair_style"] = style
+        root = ET.fromstring(to_svg(layout(from_dict(data))).encode())
+        pairs = [g for g in root.iter(f"{SVG}g") if "lone-pair" in g.get("class", "")]
+        assert len(pairs) == 3
+        assert {e.tag for g in pairs for e in g} == {SVG + tag}
+    assert load(MECHANISMS[0]).lone_pair_style == "lines"
+
+
+def test_unpaired_electrons_stay_dots():
+    dots = scene_of(RADICAL).dots
+    assert dots and all(len(d.points) == 1 and not d.line for d in dots)
 
 
 # --- command line ----------------------------------------------------------

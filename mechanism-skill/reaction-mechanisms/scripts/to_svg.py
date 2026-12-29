@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from xml.sax.saxutils import escape
 
-from layout import DOT, LINE
+from layout import DOT, LINE, PAIR_WIDTH
 
 ACCENT = "#c0162c"
 FONT_FAMILY = "Arial, Helvetica, sans-serif"
@@ -75,7 +75,14 @@ def to_svg(scene, transparent=False, mono=False):
     for dots in scene.dots:
         kind = "lone-pair" if len(dots.points) == 2 else "radical"
         out.append(f'<g class="{kind} step-{dots.step}">')
-        out += [f'<circle cx="{_n(x)}" cy="{_n(y)}" r="{DOT}"/>' for x, y in dots.points]
+        if dots.line:
+            (x1, y1), (x2, y2) = dots.points
+            out.append(
+                f'<line x1="{_n(x1)}" y1="{_n(y1)}" x2="{_n(x2)}" y2="{_n(y2)}" '
+                f'stroke="#000000" stroke-width="{PAIR_WIDTH}" stroke-linecap="round"/>'
+            )
+        else:
+            out += [f'<circle cx="{_n(x)}" cy="{_n(y)}" r="{DOT}"/>' for x, y in dots.points]
         out.append("</g>")
     out.append("</g>")
     for arrow in scene.curved:

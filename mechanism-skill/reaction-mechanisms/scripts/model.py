@@ -9,6 +9,7 @@ from rdkit import Chem, rdBase
 
 STEP_TYPES = ("forward", "equilibrium", "resonance")
 LONE_PAIR_OPTIONS = ("arrows", "all")
+LONE_PAIR_STYLES = ("lines", "dots")
 SOURCE_KINDS = {"lone_pair": 1, "bond": 2, "radical": 1}
 TARGET_KINDS = {"atom": 1, "bond": 2, "new_bond": 2}
 
@@ -46,6 +47,7 @@ class Mechanism:
     steps: list[Step] = field(default_factory=list)
     title: str = ""
     show_lone_pairs: str = "arrows"
+    lone_pair_style: str = "lines"
 
 
 # --------------------------------------------------------------------------
@@ -71,13 +73,18 @@ def from_dict(data) -> Mechanism:
     errors: list[str] = []
     if not isinstance(data, dict):
         raise FormatError("The top level must be a JSON object with a 'steps' list")
-    _unknown_keys(data, {"title", "steps", "show_lone_pairs"}, "Top level", errors)
+    _unknown_keys(data, {"title", "steps", "show_lone_pairs", "lone_pair_style"}, "Top level", errors)
     title = _text(data, "title", "Top level", errors)
     pairs = data.get("show_lone_pairs", "arrows")
     if pairs not in LONE_PAIR_OPTIONS:
         errors.append(
             f"Top level: 'show_lone_pairs' must be one of {', '.join(LONE_PAIR_OPTIONS)}, "
             f"got {pairs!r}"
+        )
+    style = data.get("lone_pair_style", "lines")
+    if style not in LONE_PAIR_STYLES:
+        errors.append(
+            f"Top level: 'lone_pair_style' must be one of {', '.join(LONE_PAIR_STYLES)}, got {style!r}"
         )
     raw_steps = data.get("steps")
     steps = []
@@ -88,7 +95,7 @@ def from_dict(data) -> Mechanism:
             steps.append(_step(raw, f"Step {number}", errors))
     if errors:
         raise FormatError(errors)
-    return Mechanism(steps, title, pairs)
+    return Mechanism(steps, title, pairs, style)
 
 
 def _step(raw, where, errors):
