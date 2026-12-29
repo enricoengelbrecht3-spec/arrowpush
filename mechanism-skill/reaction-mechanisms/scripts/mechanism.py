@@ -45,6 +45,11 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     sub = commands.add_parser("check", help="validate a mechanism file")
     sub.add_argument("input")
+    sub = commands.add_parser("render", help="validate, then draw")
+    sub.add_argument("input")
+    sub.add_argument("-o", "--output", required=True, metavar="OUT.svg")
+    sub.add_argument("--transparent", action="store_true", help="no white background")
+    sub.add_argument("--mono", action="store_true", help="draw curved arrows in black")
     args = parser.parse_args(argv)
 
     mechanism = check(args.input)
@@ -52,6 +57,19 @@ def main(argv=None):
         return 1
     if args.command == "check":
         print(f"OK: {len(mechanism.steps)} step(s), electron bookkeeping is consistent")
+        return 0
+
+    from layout import layout
+    from to_svg import to_svg
+
+    svg = to_svg(layout(mechanism), args.transparent, args.mono)
+    try:
+        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(svg)
+    except OSError as exc:
+        print(f"ERROR    Cannot write {args.output}: {exc.strerror}", file=sys.stderr)
+        return 1
+    print(f"Wrote {args.output}")
     return 0
 
 

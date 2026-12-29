@@ -36,15 +36,15 @@
       "type": "equilibrium",
       "reactants": [
         "[CH3:1][C+:2]([CH3:3])[CH2:4][H:8]",
-        "[OH2:7]"
+        "[OH2:5]"
       ],
       "arrows": [
-        {"from": {"lone_pair": 7}, "to": {"new_bond": [7, 8]}},
+        {"from": {"lone_pair": 5}, "to": {"new_bond": [5, 8]}},
         {"from": {"bond": [4, 8]}, "to": {"bond": [2, 4]}}
       ],
       "products": [
         "[CH3:1][C:2]([CH3:3])=[CH2:4]",
-        "[H:8][OH2+:7]"
+        "[H:8][OH2+:5]"
       ]
     }
   ]
