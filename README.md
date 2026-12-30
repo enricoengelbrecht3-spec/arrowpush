@@ -27,7 +27,7 @@ selectivity or rates.
 You need [uv](https://docs.astral.sh/uv/) to build the skill.
 
 ```
-git clone git@github.com:enricoengelbrecht3-spec/arrowpush.git
+git clone https://github.com/enricoengelbrecht3-spec/arrowpush.git
 cd arrowpush/mechanism-skill
 uv sync
 uv run python tools/build_skill.py
