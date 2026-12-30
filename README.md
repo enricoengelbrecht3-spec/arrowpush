@@ -1,119 +1,112 @@
 # arrowpush
 
-A Claude skill that draws organic reaction mechanisms with curved electron-pushing
-arrows. You ask for a mechanism in plain words and get a drawing whose electron
+[![Tests](https://github.com/enricoengelbrecht3-spec/arrowpush/actions/workflows/tests.yml/badge.svg)](https://github.com/enricoengelbrecht3-spec/arrowpush/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A Claude skill that draws organic reaction mechanisms with curved electron-pushing arrows.
+Describe a reaction in plain words and get a publication-style drawing whose electron
 bookkeeping has been checked.
 
 ![Aldol addition of acetaldehyde](docs/aldol.svg)
 
-- **Checked:** the arrows are applied to the starting materials, and the result must
-  match the stated products. A missing arrow or a wrong charge is an error.
-- **SVG:** always created, in the style of ChemDraw.
-- **ChemDraw:** on request also a `.cdxml` file with editable structures, not a picture.
-- **Clear layout:** the main molecule stays on the line. Reagents enter above the reaction
-  arrow, with the conditions below them, and what leaves is under the arrow. Simple
-  one-step reactions are drawn on one line.
-- **Many kinds of steps:** ionic and radical mechanisms, equilibria, resonance structures,
-  aromatic rings and stereo bonds.
+## Features
 
-## What the check does not prove
+- **Validated arrows.** The arrows are applied to the starting materials, and the result must
+  match the stated products. A missing arrow or a wrong charge is reported as an error.
+- **SVG, PNG and ChemDraw output.** CDXML files contain editable structures, not pictures.
+- **Automatic layout.** Reagents enter above the reaction arrow, by-products leave below it,
+  and long mechanisms are split into rows.
+- **Broad coverage.** Ionic and radical mechanisms, equilibria, resonance structures, aromatic
+  rings and stereo bonds.
 
-A mechanism that passes has consistent electron bookkeeping. This does **not** prove
-that it is the real pathway. The check also says nothing about stereochemistry,
-selectivity or rates.
+> **Note:** Passing the check means that the electron bookkeeping is consistent. It does not
+> prove that a mechanism is the real pathway, and it says nothing about stereochemistry,
+> selectivity or rates.
 
-## Install the skill
+## Installation
 
-You need [uv](https://docs.astral.sh/uv/) to build the skill.
-
-```
-git clone https://github.com/enricoengelbrecht3-spec/arrowpush.git
-cd arrowpush/mechanism-skill
-uv sync
-uv run python tools/build_skill.py
-```
-
-This creates `mechanism-skill/dist/reaction-mechanisms.zip`. Add it to Claude:
-
-1. Click **Plugins** in the sidebar, or go to [claude.ai/plugins](https://claude.ai/plugins).
-2. Click **Add**, then select **Upload plugin**.
-3. Upload `reaction-mechanisms.zip`. You don't need to unpack it.
-
-The skill then appears under **Your plugins**. If the menus look different, see
-[Use Skills in Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
-
-To update the skill, build the zip again and replace the old version.
-
-In Claude Code you can install it from GitHub instead, without building anything:
+### Claude Code
 
 ```
 /plugin marketplace add enricoengelbrecht3-spec/arrowpush
 /plugin install reaction-mechanisms@arrowpush
 ```
 
-The skill needs Python 3.10 or newer and [RDKit](https://www.rdkit.org/). If RDKit is
-missing, the skill tells Claude to install it with pip, together with
-[resvg-py](https://pypi.org/project/resvg-py/) for PNG files. After that it works offline.
+### Claude app
 
-## Use it in Claude
+1. Download `reaction-mechanisms.zip` from the
+   [latest release](https://github.com/enricoengelbrecht3-spec/arrowpush/releases/latest).
+2. Open [claude.ai/plugins](https://claude.ai/plugins), click **Add** and select **Upload plugin**.
+3. Upload the zip file without unpacking it.
 
-Just ask, in English or German:
+To build the zip yourself, see [Development](#development).
+
+### Requirements
+
+Python 3.10 or newer and [RDKit](https://www.rdkit.org/).
+[resvg-py](https://pypi.org/project/resvg-py/) is needed only for PNG output. The skill tells
+Claude to install missing packages with pip; after that it works offline.
+
+## Usage
+
+Ask Claude for a mechanism:
 
 - "Show me the mechanism of the Claisen condensation."
 - "Draw the nitration of benzene and give me a ChemDraw file as well."
-- "Zeichne mir den Mechanismus der Fischer-Veresterung."
+- "Draw the Fischer esterification and number the intermediates."
 
-You can also ask for:
+The following can be changed on request:
 
-| Wish | Default |
+| Option | Default |
 |---|---|
-| A title above the drawing | off |
+| Title above the drawing | off |
 | Step names above the reaction arrows | off |
 | Compound numbers below the structures | off |
-| Lone pairs in the SVG, as lines or dots, all or only where an arrow starts | off |
-| Red electron arrows in the SVG | black |
-| Transparent background in the SVG | white |
+| Lone pairs as lines or dots (SVG and PNG only) | off |
+| Red electron arrows (SVG and PNG only) | black |
+| Transparent background (SVG and PNG only) | white |
 
 ## How it works
 
 Claude writes only the chemistry. Code does all the geometry.
 
 ```
-Claude -> mechanism.json -> check -> layout -+-> SVG    (always)
-                                             +-> CDXML  (on request)
+Claude -> mechanism.json -> check -> layout -+-> SVG / PNG
+                                             +-> CDXML
 ```
 
 1. Claude describes each step as JSON: reactants, arrows and products.
-2. The **check** applies the arrows, recalculates all charges and compares the result
-   with the products. It also checks that atoms carry over correctly between steps. If
-   anything is wrong, nothing is drawn, and Claude gets an error it can act on.
-3. The **layout** places the molecules, picks the clearest path for every arrow and breaks
-   long mechanisms into rows that fit on one page width.
-4. Two **writers** turn the layout into files.
+2. The **check** applies the arrows, recalculates all charges and compares the result with the
+   products. It also verifies that atoms carry over correctly between steps. If anything is
+   wrong, nothing is drawn and Claude receives an error it can act on.
+3. The **layout** places the molecules and finds a clear path for every arrow.
+4. The **writers** turn the layout into files.
 
-## Use it from the command line
+## Command line
 
-Run these in `mechanism-skill/`:
+The scripts also work without Claude. With [uv](https://docs.astral.sh/uv/) installed:
 
 ```
-uv run python reaction-mechanisms/scripts/mechanism.py check  in.json
+git clone https://github.com/enricoengelbrecht3-spec/arrowpush.git
+cd arrowpush/mechanism-skill
+uv run python reaction-mechanisms/scripts/mechanism.py check in.json
 uv run python reaction-mechanisms/scripts/mechanism.py render in.json -o out.svg --cdxml out.cdxml
 ```
 
 | Option of `render` | Meaning |
 |---|---|
 | `-o OUT.svg` | Output file, required |
-| `--png OUT.png` | Also write a PNG, needs `resvg-py` |
+| `--png OUT.png` | Also write a PNG |
 | `--cdxml OUT.cdxml` | Also write a ChemDraw file |
-| `--transparent` | No white background in the SVG |
-| `--red` | Red electron arrows in the SVG |
+| `--transparent` | No white background |
+| `--red` | Red electron arrows |
 
-`render` always runs the check first. The exit code is 0 on success and 1 if the
-mechanism is wrong or a file cannot be written.
+`render` always runs the check first. The exit code is 0 on success and 1 if the mechanism is
+wrong or a file cannot be written.
 
-### A complete example
+### Example
 
-This is the S<sub>N</sub>2 reaction of bromomethane with hydroxide:
+The S<sub>N</sub>2 reaction of bromomethane with hydroxide:
 
 ```json
 {
@@ -135,92 +128,62 @@ This is the S<sub>N</sub>2 reaction of bromomethane with hydroxide:
 
 ![SN2 reaction of bromomethane with hydroxide](docs/sn2.svg)
 
-The condition `NaOH` is not drawn, because hydroxide already stands above the arrow.
+`NaOH` is not drawn because hydroxide already stands above the arrow.
 
-Molecules are SMILES in which every atom has a number, and the arrows refer to these
-numbers. Without the second arrow, the check reports:
+Molecules are SMILES in which every atom has a number, and the arrows refer to these numbers.
+Without the second arrow, the check reports:
 
 ```
 ERROR    Step 1, arrow 1: atom C2 would have 10 electrons (maximum 8).
   Likely cause: a bond to C2 is formed but no bond to it is broken.
 ```
 
-The full format, including compound numbers and drawing options, is in
-[format.md](mechanism-skill/reaction-mechanisms/references/format.md). The rules for the
-arrows are in
-[arrow-conventions.md](mechanism-skill/reaction-mechanisms/references/arrow-conventions.md).
+See the [format reference](mechanism-skill/reaction-mechanisms/references/format.md) and the
+[arrow conventions](mechanism-skill/reaction-mechanisms/references/arrow-conventions.md) for
+details.
 
 ### Included examples
 
-The files are in
-[`reaction-mechanisms/examples/`](mechanism-skill/reaction-mechanisms/examples).
-
 | File | Mechanism |
 |---|---|
-| `sn2.json` | Bromomethane with hydroxide |
-| `e1.json` | tert-Butanol to 2-methylpropene |
-| `aldol.json` | Aldol addition of acetaldehyde, with compound numbers |
-| `fischer.json` | Acetic acid and methanol, with all proton transfers |
-| `nitration.json` | Nitration of benzene, with resonance structures |
+| [`sn2.json`](mechanism-skill/reaction-mechanisms/examples/sn2.json) | Bromomethane with hydroxide |
+| [`e1.json`](mechanism-skill/reaction-mechanisms/examples/e1.json) | tert-Butanol to 2-methylpropene |
+| [`aldol.json`](mechanism-skill/reaction-mechanisms/examples/aldol.json) | Aldol addition of acetaldehyde |
+| [`fischer.json`](mechanism-skill/reaction-mechanisms/examples/fischer.json) | Fischer esterification of acetic acid with methanol |
+| [`nitration.json`](mechanism-skill/reaction-mechanisms/examples/nitration.json) | Nitration of benzene, with resonance structures |
 
 ![Nitration of benzene](docs/nitration.svg)
 
-## ChemDraw files
+## Limitations
 
-Atoms, bonds, charges, arrows and text can all be edited in ChemDraw. The SVG looks the
-same: black electron arrows and circled charges. Lone pairs are only possible in the SVG.
-Condensed labels such as EtO contain their atoms in the file.
-
-Bond length, line width and font follow the ACS 1996 style. The format was worked out
-with files from ChemDraw 25; other versions have not been tried.
-
-## Current limits
-
+- Brackets, dashed partial bonds and metal complexes are not supported.
 - Small molecules at the reaction arrow are condensed (EtOH, Ph<sub>3</sub>P=O), but groups such
   as Ph on the main molecule are always drawn out.
-- Brackets, dashed partial bonds and metal complexes are
-  not supported yet.
-- There is no import of ChemDraw files and no prediction of reactions.
+- ChemDraw files follow the ACS 1996 style and were tested with ChemDraw 25 only. They do not
+  contain lone pairs.
+- ChemDraw files cannot be imported, and reactions are not predicted.
 
 ## Development
-
-```
-arrowpush/
-├── README.md
-├── .claude-plugin/               marketplace.json, for installing from GitHub
-├── docs/                         images for this README
-└── mechanism-skill/
-    ├── reaction-mechanisms/      the skill; this folder goes into the zip
-    │   ├── .claude-plugin/       plugin.json with name and version
-    │   ├── SKILL.md              instructions for Claude
-    │   ├── references/           JSON format and arrow rules
-    │   ├── examples/             example mechanisms
-    │   └── scripts/
-    │       ├── mechanism.py      command line
-    │       ├── model.py          loads the JSON, reports format errors
-    │       ├── validate.py       electron bookkeeping
-    │       ├── layout.py         all positions
-    │       ├── condense.py       condensed formulas at the reaction arrow
-    │       ├── to_svg.py         SVG writer
-    │       └── to_cdxml.py       ChemDraw writer
-    ├── tests/
-    └── tools/                    preview and zip builder
-```
 
 Run these in `mechanism-skill/`:
 
 ```
 uv sync                              # set up the environment
-uv run pytest                        # all tests
+uv run pytest                        # run all tests
 uv run python tools/preview.py       # draw all examples into out/
 uv run python tools/build_skill.py   # write dist/reaction-mechanisms.zip
 ```
 
-`preview.py` writes an SVG, a PNG and a CDXML file for each example. Check important changes
-in ChemDraw itself.
+The skill itself is in `mechanism-skill/reaction-mechanisms/`. Tests cannot judge how a drawing
+looks, so inspect the examples after changing the layout, and check important changes in
+ChemDraw. The images in `docs/` are rendered from the examples.
 
-For a release, raise the version in `plugin.json` and `pyproject.toml`. Claude Code only offers
-an update if the version has changed.
+For a release, raise the version in both `plugin.json` and `pyproject.toml`. Claude Code only
+offers an update if the version has changed.
 
-Tests cannot judge how a drawing looks. After changing the layout, look at the examples.
-To update the images in `docs/`, render the examples again with `-o ../docs/NAME.svg`.
+## License
+
+Released under the [MIT License](LICENSE).
+
+This is an independent project. It is not affiliated with or endorsed by Anthropic or by
+Revvity Signals, the maker of ChemDraw.
